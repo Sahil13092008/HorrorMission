@@ -26,25 +26,25 @@ enum Phase {
 var current_phase: Phase = Phase.CYCLE_INTRO
 
 # --- WALKING & CAMERA SETTINGS ---
-const WALK_SPEED: float = 5.4
-const SPRINT_SPEED: float = 8.4
-const CHOWK_X: float = 78.0
-const BUS_STAND_ENTRY_Z: float = -26.5
+const WALK_SPEED: float = 6.2
+const SPRINT_SPEED: float = 9.4
+const CHOWK_X: float = -125.0
+const BUS_STAND_ENTRY_Z: float = -49.5
 
 # Seamless overlapping walkable corridors:
-# 1. School Courtyard -> 2. Eastbound Side-Gate Road -> 3. Northbound Town Highway -> 4. Bus Stand Concourse
+# 1. Enormous Boys School Sports Ground -> 2. Westbound Bazaar Road (from Left Gate) -> 3. Northbound Highway -> 4. Pansemal Bus Stand
 const WALK_ZONES: Array[Rect2] = [
-	Rect2(-9.5, 24.0, 21.0, 15.0),    # School Courtyard (X:-9.5..11.5, Z:24..39)
-	Rect2(10.0, 26.2, 73.5, 9.6),     # Eastbound Bazaar Road (X:10..83.5, Z:26.2..35.8)
-	Rect2(72.8, -28.0, 10.6, 63.8),   # Northbound Highway to Bus Stand (X:72.8..83.4, Z:-28..35.8)
-	Rect2(58.0, -56.0, 40.0, 31.0)    # Pansemal Bus Stand Concourse (X:58..98, Z:-56..-25)
+	Rect2(-48.5, -36.0, 95.0, 80.5),     # Grand Boys School Ground (X:-48.5..46.5, Z:-36..44.5)
+	Rect2(-130.5, 5.0, 84.0, 10.0),      # Westbound Bazaar Road from Left Gate (X:-130.5..-46.5, Z:5..15)
+	Rect2(-130.5, -51.0, 11.0, 66.0),    # Northbound Highway to Bus Stand (X:-130.5..-119.5, Z:-51..15)
+	Rect2(-145.0, -82.0, 40.0, 32.5)     # Pansemal Bus Stand Concourse (X:-145..-105, Z:-82..-49.5)
 ]
 
 var solid_boxes: Array[Rect2] = []
 
-var player_pos: Vector3 = Vector3(-1.5, 0.0, 31.5)
-var player_yaw: float = -PI * 0.5   # Facing East (+X) straight toward School Side Gate!
-var cam_pitch: float = -0.16
+var player_pos: Vector3 = Vector3(17.5, 0.0, 26.5)
+var player_yaw: float = PI * 0.42   # Facing West-Northwest toward Flag Ground, Grand School & Left Exit Gate!
+var cam_pitch: float = -0.14
 var is_first_person: bool = false
 var walk_anim_time: float = 0.0
 var is_dragging_look: bool = false
@@ -52,8 +52,8 @@ var drag_touch_id: int = -1
 
 # Interactive targets at Bus Stand
 var bus_targets: Array[Dictionary] = []
-var locker_pos: Vector3 = Vector3(91.5, 0.0, -37.5)
-var bhangarh_bus_spot: Vector3 = Vector3(83.6, 0.0, -41.5)
+var locker_pos: Vector3 = Vector3(-111.5, 0.0, -61.5)
+var bhangarh_bus_spot: Vector3 = Vector3(-119.4, 0.0, -64.5)
 var checked_buses: Dictionary = {}
 var active_interact_id: String = ""
 
@@ -345,246 +345,480 @@ func _play_unlock() -> void:
 		audio_sfx_unlock.play()
 
 # ==============================================================
-# 3. 3D WORLD CONSTRUCTION (SCHOOL + SIDE GATE + 135M ROAD + BUS STAND)
+# 3. 3D WORLD CONSTRUCTION (GRAND BOYS SCHOOL + LEFT GATE + BUS STAND)
 # ==============================================================
 func _build_world() -> void:
 	var mat_asphalt = _create_noise_pbr_mat(Color(0.11, 0.11, 0.13), 0.16, 2.8, 0.76)
 	var mat_concrete = _create_noise_pbr_mat(Color(0.24, 0.23, 0.22), 0.12, 2.2, 0.85)
-	var mat_school_ground = _create_noise_pbr_mat(Color(0.20, 0.22, 0.18), 0.10, 2.0, 0.88)
-	var mat_cream = _create_noise_pbr_mat(Color(0.86, 0.80, 0.68), 0.08, 1.5, 0.82)
-	var mat_terracotta = _create_mat(Color(0.62, 0.24, 0.16), 0.8)
-	var mat_iron = _create_mat(Color(0.16, 0.18, 0.21), 0.45, 0.75)
-	var mat_tin_roof = _create_mat(Color(0.26, 0.34, 0.44), 0.55, 0.5)
+	var mat_cream = _create_noise_pbr_mat(Color(0.92, 0.89, 0.82), 0.08, 1.5, 0.82)
+	var mat_terracotta = _create_noise_pbr_mat(Color(0.58, 0.24, 0.16), 0.14, 2.6, 0.85)
+	var mat_iron = _create_mat(Color(0.14, 0.15, 0.18), 0.40, 0.85)
+	var mat_tin_roof = _create_mat(Color(0.36, 0.40, 0.44), 0.45, 0.65)
 	var mat_yellow_line = _create_mat(Color(0.95, 0.82, 0.18), 0.6)
 
-	# --- GROUND & ROAD NETWORK ---
-	# 1. Boys School Courtyard Floor (X:-11..11, Z:23..40)
-	var school_yard = CSGBox3D.new()
-	school_yard.size = Vector3(23.0, 0.2, 18.0)
-	school_yard.position = Vector3(0.0, -0.1, 31.5)
-	school_yard.material = mat_school_ground
-	add_child(school_yard)
+	# Solid wide base ground under the entire town so no void is ever visible
+	var base_ground = CSGBox3D.new()
+	base_ground.size = Vector3(360.0, 0.1, 360.0)
+	base_ground.position = Vector3(-50.0, -0.25, 0.0)
+	base_ground.material = _create_noise_pbr_mat(Color(0.10, 0.13, 0.09), 0.12, 1.8, 0.94)
+	add_child(base_ground)
 
-	# 1b. Familiar Front School Boulevard extending South (+Z = 40..84) so old town houses remain intact!
+	# 1. Familiar Front School Boulevard extending South (Z = 45..115) so old town houses remain intact!
 	var front_road = CSGBox3D.new()
-	front_road.size = Vector3(11.0, 0.2, 46.0)
-	front_road.position = Vector3(0.0, -0.1, 63.0)
+	front_road.size = Vector3(11.5, 0.2, 72.0)
+	front_road.position = Vector3(0.0, -0.1, 81.0)
 	front_road.material = mat_asphalt
 	add_child(front_road)
 
-	# 2. Eastbound Road out of Right Side Gate (X:10.5..83.5, Z:26..36)
-	var road_east = CSGBox3D.new()
-	road_east.size = Vector3(74.0, 0.2, 10.2)
-	road_east.position = Vector3(47.0, -0.1, 31.0)
-	road_east.material = mat_asphalt
-	add_child(road_east)
+	# 2. Westbound Bazaar Road out of School's LEFT Gate (X:-47..-130, Z:5..15)
+	var road_west = CSGBox3D.new()
+	road_west.size = Vector3(84.0, 0.2, 10.2)
+	road_west.position = Vector3(-88.5, -0.1, 10.0)
+	road_west.material = mat_asphalt
+	add_child(road_west)
 
-	for sz in [25.0, 37.0]:
+	for sz in [4.0, 16.0]:
 		var sw = CSGBox3D.new()
-		sw.size = Vector3(68.0, 0.30, 2.2)
-		sw.position = Vector3(44.5, 0.05, sz)
+		sw.size = Vector3(76.0, 0.30, 2.2)
+		sw.position = Vector3(-86.0, 0.05, sz)
 		sw.material = mat_concrete
 		add_child(sw)
 
-	for dx in range(14, 78, 5):
+	for dx in range(-122, -48, 5):
 		var dash_x = CSGBox3D.new()
 		dash_x.size = Vector3(2.2, 0.02, 0.22)
-		dash_x.position = Vector3(float(dx), 0.01, 31.0)
+		dash_x.position = Vector3(float(dx), 0.01, 10.0)
 		dash_x.material = mat_yellow_line
 		add_child(dash_x)
 
-	# 3. Northbound Town Highway from Chowk (X:78.0) up to Bus Stand (Z:-26)
+	# 3. Northbound Town Highway from Chowk (X = -125.0) up to Bus Stand (Z = -50.0)
 	var road_north = CSGBox3D.new()
-	road_north.size = Vector3(11.2, 0.2, 64.0)
-	road_north.position = Vector3(CHOWK_X, -0.1, 4.0)
+	road_north.size = Vector3(11.2, 0.2, 66.0)
+	road_north.position = Vector3(CHOWK_X, -0.1, -18.0)
 	road_north.material = mat_asphalt
 	add_child(road_north)
 
-	for sx in [71.5, 84.5]:
+	for sx in [CHOWK_X - 6.5, CHOWK_X + 6.5]:
 		var sw_n = CSGBox3D.new()
 		sw_n.size = Vector3(2.2, 0.30, 56.0)
-		sw_n.position = Vector3(sx, 0.05, 0.0)
+		sw_n.position = Vector3(sx, 0.05, -20.0)
 		sw_n.material = mat_concrete
 		add_child(sw_n)
 
-	for dz in range(-24, 29, 5):
+	for dz in range(-47, 8, 5):
 		var dash_z = CSGBox3D.new()
 		dash_z.size = Vector3(0.22, 0.02, 2.2)
 		dash_z.position = Vector3(CHOWK_X, 0.01, float(dz))
 		dash_z.material = mat_yellow_line
 		add_child(dash_z)
 
-	# 4. Pansemal Bus Stand Concourse (X:56..100, Z:-58..-25)
+	# 4. Pansemal Bus Stand Concourse (X:-147..-103, Z:-84..-49)
 	var concourse = CSGBox3D.new()
-	concourse.size = Vector3(44.0, 0.2, 34.0)
-	concourse.position = Vector3(CHOWK_X, -0.1, -41.5)
+	concourse.size = Vector3(44.0, 0.2, 36.0)
+	concourse.position = Vector3(CHOWK_X, -0.1, -67.0)
 	concourse.material = mat_asphalt
 	add_child(concourse)
 
 	var platform = CSGBox3D.new()
 	platform.size = Vector3(38.0, 0.28, 6.5)
-	platform.position = Vector3(CHOWK_X, 0.04, -53.5)
+	platform.position = Vector3(CHOWK_X, 0.04, -78.5)
 	platform.material = mat_concrete
 	add_child(platform)
 
 	# --- BUILD ZONES ---
-	_build_school_compound_and_front_neighborhood(mat_cream, mat_terracotta, mat_iron, mat_tin_roof)
+	_build_grand_boys_school_and_ground(mat_cream, mat_terracotta, mat_iron, mat_tin_roof, mat_concrete)
 	_build_long_town_route()
 	_build_bus_stand_terminal(mat_cream, mat_iron, mat_tin_roof)
 
-func _build_school_compound_and_front_neighborhood(mat_cream: StandardMaterial3D, mat_terracotta: StandardMaterial3D, mat_iron: StandardMaterial3D, mat_tin: StandardMaterial3D) -> void:
+func _build_detailed_boys_school(pos: Vector3, mat_cream_wall: StandardMaterial3D, mat_brick: StandardMaterial3D, mat_concrete: StandardMaterial3D, mat_iron: StandardMaterial3D) -> Node3D:
+	var school_node = Node3D.new()
+	school_node.position = pos
+
+	var b_width = 58.0
+	var b_height = 12.0
+	var b_depth = 16.0
+
+	var mat_glass_dark = _create_mat(Color(0.12, 0.18, 0.28), 0.15, 0.6)
+	var mat_glass_warm = _create_mat(Color(0.85, 0.95, 1.0), 0.2, 0.0, Color(0.80, 0.95, 1.0), 1.8)
+	var mat_tank = _create_mat(Color(0.08, 0.08, 0.10), 0.45, 0.1)
+	var mat_gold = _create_mat(Color(0.95, 0.80, 0.25), 0.3, 0.5)
+
+	# 1. Main 2-Story Building Mass
+	var main_body = CSGBox3D.new()
+	main_body.size = Vector3(b_width, b_height, b_depth)
+	main_body.position = Vector3(0, b_height * 0.5, 0)
+	main_body.material = mat_cream_wall
+	school_node.add_child(main_body)
+
+	var plinth = CSGBox3D.new()
+	plinth.size = Vector3(b_width + 0.3, 1.4, b_depth + 0.3)
+	plinth.position = Vector3(0, 0.7, 0)
+	plinth.material = mat_brick
+	school_node.add_child(plinth)
+
+	var mid_belt = CSGBox3D.new()
+	mid_belt.size = Vector3(b_width + 0.4, 0.5, b_depth + 0.4)
+	mid_belt.position = Vector3(0, 6.0, 0)
+	mid_belt.material = mat_brick
+	school_node.add_child(mid_belt)
+
+	var roof_belt = CSGBox3D.new()
+	roof_belt.size = Vector3(b_width + 0.5, 0.6, b_depth + 0.5)
+	roof_belt.position = Vector3(0, b_height - 0.3, 0)
+	roof_belt.material = mat_brick
+	school_node.add_child(roof_belt)
+
+	var roof_parapet = CSGBox3D.new()
+	roof_parapet.size = Vector3(b_width + 0.2, 1.1, 0.3)
+	roof_parapet.position = Vector3(0, b_height + 0.55, b_depth * 0.5)
+	roof_parapet.material = mat_cream_wall
+	school_node.add_child(roof_parapet)
+
+	# 2. Grand Central Entrance Portico with 4 Monumental Pillars
+	var portico_w = 16.0
+	var portico_d = 4.8
+	var portico_h = 11.2
+
+	var portico_roof = CSGBox3D.new()
+	portico_roof.size = Vector3(portico_w, 0.6, portico_d)
+	portico_roof.position = Vector3(0, portico_h, b_depth * 0.5 + portico_d * 0.5)
+	portico_roof.material = mat_concrete
+	school_node.add_child(portico_roof)
+
+	for px in [-6.5, -2.2, 2.2, 6.5]:
+		var col = CSGBox3D.new()
+		col.size = Vector3(1.1, portico_h, 1.1)
+		col.position = Vector3(px, portico_h * 0.5, b_depth * 0.5 + portico_d - 0.6)
+		col.material = mat_brick
+		school_node.add_child(col)
+
+		var col_cap = CSGBox3D.new()
+		col_cap.size = Vector3(1.35, 0.4, 1.35)
+		col_cap.position = Vector3(px, portico_h - 0.2, b_depth * 0.5 + portico_d - 0.6)
+		col_cap.material = mat_cream_wall
+		school_node.add_child(col_cap)
+
+		var col_base = CSGBox3D.new()
+		col_base.size = Vector3(1.35, 0.6, 1.35)
+		col_base.position = Vector3(px, 0.3, b_depth * 0.5 + portico_d - 0.6)
+		col_base.material = mat_cream_wall
+		school_node.add_child(col_base)
+
+	for step_i in range(4):
+		var step_box = CSGBox3D.new()
+		var step_w = portico_w - (step_i * 1.0)
+		var step_d = 1.4 + (3 - step_i) * 0.8
+		var step_h = 0.25
+		step_box.size = Vector3(step_w, step_h, step_d)
+		step_box.position = Vector3(0, (step_i + 0.5) * step_h, b_depth * 0.5 + portico_d + step_d * 0.5 - 0.6)
+		step_box.material = mat_concrete
+		school_node.add_child(step_box)
+
+	var main_door = CSGBox3D.new()
+	main_door.size = Vector3(3.6, 3.8, 0.12)
+	main_door.position = Vector3(0, 2.5, b_depth * 0.5 + 0.06)
+	main_door.material = _create_mat(Color(0.28, 0.16, 0.08), 0.5)
+	school_node.add_child(main_door)
+
+	var portico_lamp = OmniLight3D.new()
+	portico_lamp.position = Vector3(0, portico_h - 0.8, b_depth * 0.5 + portico_d * 0.5)
+	portico_lamp.light_color = Color(1.0, 0.92, 0.70)
+	portico_lamp.light_energy = 3.2
+	portico_lamp.omni_range = 16.0
+	school_node.add_child(portico_lamp)
+
+	# 3. Classroom Windows with Weather Chhajjas
+	var win_x_coords = [-23.0, -17.0, -11.0, 11.0, 17.0, 23.0]
+	var win_y_coords = [3.4, 8.2]
+	var win_counter = 0
+
+	for wx in win_x_coords:
+		for wy in win_y_coords:
+			win_counter += 1
+			var w_frame = CSGBox3D.new()
+			w_frame.size = Vector3(3.0, 2.4, 0.18)
+			w_frame.position = Vector3(wx, wy, b_depth * 0.5 + 0.08)
+			w_frame.material = _create_mat(Color(0.22, 0.22, 0.25), 0.5)
+			school_node.add_child(w_frame)
+
+			var w_glass = CSGBox3D.new()
+			w_glass.size = Vector3(2.7, 2.1, 0.1)
+			w_glass.position = Vector3(wx, wy, b_depth * 0.5 + 0.12)
+			w_glass.material = mat_glass_warm if (win_counter in [2, 5, 8, 11]) else mat_glass_dark
+			school_node.add_child(w_glass)
+
+			var chhajja = CSGBox3D.new()
+			chhajja.size = Vector3(3.3, 0.14, 0.65)
+			chhajja.position = Vector3(wx, wy + 1.35, b_depth * 0.5 + 0.35)
+			chhajja.rotation_degrees = Vector3(18, 0, 0)
+			chhajja.material = mat_concrete
+			school_node.add_child(chhajja)
+
+	# 4. Grand School Signboard
+	var sign_panel = CSGBox3D.new()
+	sign_panel.size = Vector3(14.5, 1.8, 0.15)
+	sign_panel.position = Vector3(0, portico_h + 1.2, b_depth * 0.5 + 0.1)
+	sign_panel.material = _create_mat(Color(0.08, 0.15, 0.38), 0.4)
+	school_node.add_child(sign_panel)
+
+	var sign_border = CSGBox3D.new()
+	sign_border.size = Vector3(14.7, 2.0, 0.1)
+	sign_border.position = Vector3(0, portico_h + 1.2, b_depth * 0.5 + 0.06)
+	sign_border.material = mat_gold
+	school_node.add_child(sign_border)
+
+	var school_name_lbl = Label3D.new()
+	school_name_lbl.text = "🏫 शासकीय उत्कृष्ट बालक उच्चतर माध्यमिक विद्यालय\n[GOVT. EXCELLENCE BOYS HIGHER SECONDARY SCHOOL — PANSEMAL]\n★ स्थापना: 1968 ★"
+	school_name_lbl.font_size = 22
+	school_name_lbl.modulate = Color(1.0, 0.92, 0.35)
+	school_name_lbl.outline_modulate = Color(0.02, 0.05, 0.15)
+	school_name_lbl.outline_size = 5
+	school_name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	school_name_lbl.position = Vector3(0, portico_h + 1.2, b_depth * 0.5 + 0.2)
+	school_node.add_child(school_name_lbl)
+
+	# 5. Clock Tower & Rooftop Sintex Tanks
+	var clock_pediment = CSGBox3D.new()
+	clock_pediment.size = Vector3(6.5, 3.5, 3.2)
+	clock_pediment.position = Vector3(0, b_height + 1.75, 0)
+	clock_pediment.material = mat_brick
+	school_node.add_child(clock_pediment)
+
+	var clock_face = CSGCylinder3D.new()
+	clock_face.radius = 1.15
+	clock_face.height = 0.16
+	clock_face.position = Vector3(0, b_height + 1.8, 1.65)
+	clock_face.rotation_degrees = Vector3(90, 0, 0)
+	clock_face.material = _create_mat(Color(0.96, 0.96, 0.96), 0.2, 0.0, Color(1.0, 0.95, 0.85), 0.8)
+	school_node.add_child(clock_face)
+
+	var clock_rim = CSGTorus3D.new()
+	clock_rim.inner_radius = 1.15
+	clock_rim.outer_radius = 1.25
+	clock_rim.position = Vector3(0, b_height + 1.8, 1.7)
+	clock_rim.rotation_degrees = Vector3(90, 0, 0)
+	clock_rim.material = mat_gold
+	school_node.add_child(clock_rim)
+
+	var flagpole = CSGCylinder3D.new()
+	flagpole.radius = 0.04
+	flagpole.height = 3.8
+	flagpole.position = Vector3(0, b_height + 5.2, 0)
+	flagpole.material = mat_iron
+	school_node.add_child(flagpole)
+
+	for tx in [-18.0, 18.0]:
+		var tank_stand = CSGBox3D.new()
+		tank_stand.size = Vector3(2.2, 1.0, 2.2)
+		tank_stand.position = Vector3(tx, b_height + 0.5, -3.0)
+		tank_stand.material = mat_brick
+		school_node.add_child(tank_stand)
+
+		var s_tank = CSGCylinder3D.new()
+		s_tank.radius = 0.85
+		s_tank.height = 1.8
+		s_tank.position = Vector3(tx, b_height + 1.9, -3.0)
+		s_tank.material = mat_tank
+		school_node.add_child(s_tank)
+
+	return school_node
+
+func _build_grand_boys_school_and_ground(mat_cream: StandardMaterial3D, mat_terracotta: StandardMaterial3D, mat_iron: StandardMaterial3D, mat_tin: StandardMaterial3D, mat_concrete: StandardMaterial3D) -> void:
 	var sg = Node3D.new()
-	sg.name = "SchoolCompound"
+	sg.name = "GrandBoysSchoolComplex"
 	add_child(sg)
 
-	# North School Heritage Facade (Z = 21.5)
-	var school_wall = CSGBox3D.new()
-	school_wall.size = Vector3(23.0, 6.2, 2.4)
-	school_wall.position = Vector3(0.0, 3.1, 21.5)
-	school_wall.material = mat_cream
-	sg.add_child(school_wall)
+	var mat_clay_ground = _create_noise_pbr_mat(Color(0.36, 0.30, 0.22), 0.14, 2.0, 0.94)
+	var mat_turf = _create_noise_pbr_mat(Color(0.14, 0.34, 0.14), 0.18, 2.2, 0.90)
+	var mat_track = _create_mat(Color(0.64, 0.28, 0.20), 0.95)
+	var mat_pitch = _create_mat(Color(0.72, 0.62, 0.46), 0.9)
+	var mat_slogan_wall = _create_noise_pbr_mat(Color(0.95, 0.88, 0.52), 0.10, 1.4, 0.85)
 
-	var cornice = CSGBox3D.new()
-	cornice.size = Vector3(23.6, 0.65, 2.7)
-	cornice.position = Vector3(0.0, 6.1, 21.5)
-	cornice.material = mat_terracotta
-	sg.add_child(cornice)
+	# 1. GRAND 2-STORY BOYS SCHOOL HERITAGE BUILDING AT Z = -42.0
+	var school_bldg = _build_detailed_boys_school(Vector3(0.0, 0.0, -42.0), mat_cream, mat_terracotta, mat_concrete, mat_iron)
+	sg.add_child(school_bldg)
 
-	var school_sign = Label3D.new()
-	school_sign.text = "🏫 शासकीय उत्कृष्ट बालक उच्चतर माध्यमिक विद्यालय"
-	school_sign.font_size = 34
-	school_sign.modulate = Color(1.0, 0.88, 0.35)
-	school_sign.outline_size = 6
-	school_sign.position = Vector3(0.0, 4.9, 22.8)
-	sg.add_child(school_sign)
+	# 2. ENORMOUS OUTSIDE SPORTS PLAYGROUND (95m WIDE X 90m LONG, Z: -45..45)
+	var ground = CSGBox3D.new()
+	ground.size = Vector3(95.0, 0.12, 90.0)
+	ground.position = Vector3(0.0, -0.05, 0.0)
+	ground.material = mat_clay_ground
+	sg.add_child(ground)
 
-	# Classroom windows + sunshades (chhajjas) on school building
-	var mat_win = _create_mat(Color(0.16, 0.24, 0.32), 0.3, 0.2, Color(0.95, 0.82, 0.45), 0.35)
-	for wx in [-7.5, -3.5, 3.5, 7.5]:
-		var win = CSGBox3D.new()
-		win.size = Vector3(2.0, 1.5, 0.12)
-		win.position = Vector3(wx, 2.8, 22.74)
-		win.material = mat_win
-		sg.add_child(win)
+	for tx in [-39.5, 39.5]:
+		var turf = CSGBox3D.new()
+		turf.size = Vector3(16.0, 0.14, 90.0)
+		turf.position = Vector3(tx, -0.04, 0.0)
+		turf.material = mat_turf
+		sg.add_child(turf)
 
-		var chhajja = CSGBox3D.new()
-		chhajja.size = Vector3(2.4, 0.12, 0.7)
-		chhajja.position = Vector3(wx, 3.65, 23.0)
-		chhajja.rotation_degrees = Vector3(14.0, 0.0, 0.0)
-		chhajja.material = mat_terracotta
-		sg.add_child(chhajja)
+	var track = CSGBox3D.new()
+	track.size = Vector3(64.0, 0.13, 78.0)
+	track.position = Vector3(0.0, -0.045, 0.0)
+	track.material = mat_track
+	sg.add_child(track)
 
-	# West Boundary Wall (X = -10.5)
-	var west_wall = CSGBox3D.new()
-	west_wall.size = Vector3(0.6, 2.4, 18.0)
-	west_wall.position = Vector3(-10.5, 1.2, 31.5)
-	west_wall.material = mat_cream
-	sg.add_child(west_wall)
+	var inner_play = CSGBox3D.new()
+	inner_play.size = Vector3(54.0, 0.14, 68.0)
+	inner_play.position = Vector3(0.0, -0.04, 0.0)
+	inner_play.material = mat_clay_ground
+	sg.add_child(inner_play)
 
-	# South Front Compound Wall & School Main Gate (Z = 40.0) — preserves familiar front road!
-	for sx in [-7.5, 7.5]:
-		var sw = CSGBox3D.new()
-		sw.size = Vector3(6.2, 2.4, 0.6)
-		sw.position = Vector3(sx, 1.2, 40.0)
-		sw.material = mat_cream
-		sg.add_child(sw)
+	# Cricket Pitch + Stumps
+	var pitch = CSGBox3D.new()
+	pitch.size = Vector3(3.6, 0.15, 22.0)
+	pitch.position = Vector3(-18.0, -0.03, 5.0)
+	pitch.material = mat_pitch
+	sg.add_child(pitch)
 
-	for px in [-4.2, 4.2]:
-		var gp = CSGBox3D.new()
-		gp.size = Vector3(0.9, 3.6, 0.9)
-		gp.position = Vector3(px, 1.8, 40.0)
-		gp.material = mat_terracotta
-		sg.add_child(gp)
+	for pz in [-5.0, 15.0]:
+		for wx in [-0.15, 0.0, 0.15]:
+			var stump = CSGCylinder3D.new()
+			stump.radius = 0.025
+			stump.height = 0.75
+			stump.position = Vector3(-18.0 + wx, 0.38, pz)
+			stump.material = _create_mat(Color(0.85, 0.72, 0.45), 0.7)
+			sg.add_child(stump)
 
-	var main_gate_arch = CSGBox3D.new()
-	main_gate_arch.size = Vector3(9.4, 0.75, 0.8)
-	main_gate_arch.position = Vector3(0.0, 3.8, 40.0)
-	main_gate_arch.material = mat_cream
-	sg.add_child(main_gate_arch)
+	# Central Elevated Flag Dais with Tiranga
+	var flag_dais = CSGCylinder3D.new()
+	flag_dais.radius = 4.2
+	flag_dais.height = 0.25
+	flag_dais.position = Vector3(0.0, 0.08, -5.0)
+	flag_dais.material = mat_cream
+	sg.add_child(flag_dais)
+	solid_boxes.append(Rect2(-4.2, -9.2, 8.4, 8.4))
 
-	# Familiar Neighborhood Houses visible outside School Main Gate (+Z = 48..76) so nothing feels deleted!
-	_build_indian_house(Vector3(-10.5, 0.0, 52.0), Color(0.74, 0.84, 0.88), true)
-	_build_indian_house(Vector3(10.5, 0.0, 54.0), Color(0.92, 0.78, 0.62), false)
-	_build_indian_house(Vector3(-10.5, 0.0, 68.0), Color(0.86, 0.72, 0.78), true)
-	_build_indian_house(Vector3(10.5, 0.0, 70.0), Color(0.76, 0.86, 0.72), false)
+	var flag_pole = CSGCylinder3D.new()
+	flag_pole.radius = 0.06
+	flag_pole.height = 9.5
+	flag_pole.position = Vector3(0.0, 4.75, -5.0)
+	flag_pole.material = _create_mat(Color(0.9, 0.9, 0.92), 0.2, 0.9)
+	sg.add_child(flag_pole)
 
-	# East Boundary Wall with RIGHT-SIDE EXIT GATE (X = 11.0, Z = 31.0)!
-	for wz in [25.0, 37.5]:
-		var ew = CSGBox3D.new()
-		ew.size = Vector3(0.6, 2.5, 5.2)
-		ew.position = Vector3(11.0, 1.25, wz)
-		ew.material = mat_cream
-		sg.add_child(ew)
+	var f_saffron = CSGBox3D.new()
+	f_saffron.size = Vector3(0.04, 0.38, 1.25)
+	f_saffron.position = Vector3(0.02, 9.1, -4.4)
+	f_saffron.material = _create_mat(Color(1.0, 0.55, 0.1), 0.6)
+	sg.add_child(f_saffron)
+	var f_white = CSGBox3D.new()
+	f_white.size = Vector3(0.04, 0.38, 1.25)
+	f_white.position = Vector3(0.02, 8.72, -4.4)
+	f_white.material = _create_mat(Color(0.98, 0.98, 0.98), 0.6)
+	sg.add_child(f_white)
+	var f_green = CSGBox3D.new()
+	f_green.size = Vector3(0.04, 0.38, 1.25)
+	f_green.position = Vector3(0.02, 8.34, -4.4)
+	f_green.material = _create_mat(Color(0.1, 0.65, 0.2), 0.6)
+	sg.add_child(f_green)
 
-	for pz in [28.0, 34.0]:
-		var ep = CSGBox3D.new()
-		ep.size = Vector3(0.9, 3.8, 0.9)
-		ep.position = Vector3(11.0, 1.9, pz)
-		ep.material = mat_terracotta
-		sg.add_child(ep)
+	# Assembly Stage
+	var stage = CSGBox3D.new()
+	stage.size = Vector3(12.0, 1.1, 6.5)
+	stage.position = Vector3(0.0, 0.55, -25.0)
+	stage.material = mat_cream
+	sg.add_child(stage)
+	solid_boxes.append(Rect2(-6.2, -28.5, 12.4, 7.0))
 
-	var side_gate_arch = CSGBox3D.new()
-	side_gate_arch.size = Vector3(0.8, 0.8, 6.8)
-	side_gate_arch.position = Vector3(11.0, 3.9, 31.0)
-	side_gate_arch.material = mat_cream
-	sg.add_child(side_gate_arch)
+	var stage_lbl = Label3D.new()
+	stage_lbl.text = "।। असेंबली प्रार्थना मंच ।।\n[SCHOOL ASSEMBLY STAGE]"
+	stage_lbl.font_size = 24
+	stage_lbl.modulate = Color(0.1, 0.2, 0.4)
+	stage_lbl.position = Vector3(0.0, 0.6, -21.7)
+	sg.add_child(stage_lbl)
 
-	# Open Iron Gate Leaves swung outward
-	for gz in [28.2, 33.8]:
-		var leaf = CSGBox3D.new()
-		leaf.size = Vector3(2.2, 2.2, 0.12)
-		leaf.position = Vector3(12.1, 1.1, gz)
-		leaf.rotation_degrees = Vector3(0.0, 18.0 if gz < 31.0 else -18.0, 0.0)
-		leaf.material = mat_iron
-		sg.add_child(leaf)
+	# Drinking Water Station
+	var water_stn = CSGBox3D.new()
+	water_stn.size = Vector3(4.5, 2.4, 2.2)
+	water_stn.position = Vector3(-26.0, 1.2, 30.0)
+	water_stn.material = _create_mat(Color(0.25, 0.65, 0.85))
+	sg.add_child(water_stn)
+	solid_boxes.append(Rect2(-28.4, 28.8, 4.8, 2.4))
 
-	var side_gate_lbl = Label3D.new()
-	side_gate_lbl.text = "🚪 साइड गेट ➔ बस स्टैंड रोड (BUS STAND EXIT)"
-	side_gate_lbl.font_size = 22
-	side_gate_lbl.modulate = Color(0.45, 1.0, 0.65)
-	side_gate_lbl.outline_size = 5
-	side_gate_lbl.position = Vector3(10.4, 3.9, 31.0)
-	side_gate_lbl.rotation_degrees = Vector3(0.0, -90.0, 0.0)
-	sg.add_child(side_gate_lbl)
+	# 4 Stadium Floodlight Towers lighting up the big ground
+	for fc in [Vector3(-38.0, 0, 38.0), Vector3(38.0, 0, 38.0), Vector3(-38.0, 0, -35.0), Vector3(38.0, 0, -35.0)]:
+		var ft_pole = CSGBox3D.new()
+		ft_pole.size = Vector3(0.4, 13.0, 0.4)
+		ft_pole.position = fc + Vector3(0, 6.5, 0)
+		ft_pole.material = _create_mat(Color(0.35, 0.38, 0.42), 0.3, 0.8)
+		sg.add_child(ft_pole)
 
-	gate_beacon = _create_beacon(Color(0.35, 1.0, 0.65, 0.22))
-	gate_beacon.position = Vector3(12.5, 3.0, 31.0)
-	add_child(gate_beacon)
+		var flood_light = OmniLight3D.new()
+		flood_light.position = fc + Vector3(0, 12.5, 0)
+		flood_light.light_color = Color(1.0, 0.96, 0.88)
+		flood_light.light_energy = 3.2
+		flood_light.omni_range = 38.0
+		sg.add_child(flood_light)
 
-	# Cycle Parking Shed on West side of Courtyard (X = -6.2, Z = 31.5)
+	# 3. GRAND SCHOOL MAIN GATE AT SOUTH BOUNDARY (Z = 45.0) + SL0GAN WALLS + FRONT HOUSES
+	var gate_z = 45.0
+	for px in [-5.5, 5.5]:
+		var p = CSGBox3D.new()
+		p.size = Vector3(1.5, 5.5, 1.5)
+		p.position = Vector3(px, 2.75, gate_z)
+		p.material = mat_cream
+		sg.add_child(p)
+
+	var arch_beam = CSGBox3D.new()
+	arch_beam.size = Vector3(12.5, 1.3, 1.1)
+	arch_beam.position = Vector3(0.0, 5.5, gate_z)
+	arch_beam.material = mat_cream
+	sg.add_child(arch_beam)
+
+	for sw_x in [-26.0, 26.0]:
+		var swall = CSGBox3D.new()
+		swall.size = Vector3(41.0, 2.8, 0.5)
+		swall.position = Vector3(sw_x, 1.4, gate_z)
+		swall.material = mat_slogan_wall
+		sg.add_child(swall)
+
+	var sw_lbl = Label3D.new()
+	sw_lbl.text = "।। विद्या ददाति विनयं ।।  •  ।। ज्ञानार्थ प्रवेश, सेवार्थ प्रस्थान ।।"
+	sw_lbl.font_size = 24
+	sw_lbl.modulate = Color(0.65, 0.15, 0.15)
+	sw_lbl.position = Vector3(-26.0, 1.8, gate_z - 0.35)
+	sw_lbl.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	sg.add_child(sw_lbl)
+
+	# Familiar Town Houses visible outside the Main Gate (+Z = 58..105)
+	_build_indian_house(Vector3(-10.5, 0.0, 60.0), Color(0.74, 0.84, 0.88), true)
+	_build_indian_house(Vector3(10.5, 0.0, 62.0), Color(0.92, 0.78, 0.62), false)
+	_build_indian_house(Vector3(-10.5, 0.0, 82.0), Color(0.86, 0.72, 0.78), true)
+	_build_indian_house(Vector3(10.5, 0.0, 84.0), Color(0.76, 0.86, 0.72), false)
+
+	# 4. STUDENTS CYCLE STAND SHED WITH 3 PARKED BICYCLES (X = 28.0, Z = 30.0)
 	var shed = Node3D.new()
-	shed.position = Vector3(-6.2, 0.0, 31.5)
+	shed.position = Vector3(28.0, 0.0, 30.0)
 	sg.add_child(shed)
 
 	var roof = CSGBox3D.new()
-	roof.size = Vector3(4.5, 0.12, 6.2)
-	roof.position = Vector3(0.0, 2.55, 0.0)
-	roof.rotation_degrees = Vector3(0.0, 0.0, -7.0)
+	roof.size = Vector3(16.0, 0.16, 5.8)
+	roof.position = Vector3(0.0, 3.0, 0.0)
 	roof.material = mat_tin
 	shed.add_child(roof)
 
-	for px in [-1.9, 1.9]:
-		for pz in [-2.6, 2.6]:
+	for px in [-7.2, 0.0, 7.2]:
+		for pz in [-2.5, 2.5]:
 			var post = CSGCylinder3D.new()
-			post.radius = 0.06
-			post.height = 2.6
-			post.position = Vector3(px, 1.3, pz)
+			post.radius = 0.07
+			post.height = 3.0
+			post.position = Vector3(px, 1.5, pz)
 			post.material = mat_iron
 			shed.add_child(post)
 
-	var stand_sign = Label3D.new()
-	stand_sign.text = "🚲 साइकिल पार्किंग स्टैंड"
-	stand_sign.font_size = 22
-	stand_sign.modulate = Color(0.45, 0.95, 1.0)
-	stand_sign.position = Vector3(2.1, 2.35, 0.0)
-	stand_sign.rotation_degrees = Vector3(0.0, 90.0, 0.0)
-	shed.add_child(stand_sign)
+	var shed_lbl = Label3D.new()
+	shed_lbl.text = "🚲 छात्र साइकिल स्टैंड [CYCLE PARKING SHED]"
+	shed_lbl.font_size = 24
+	shed_lbl.modulate = Color(1.0, 0.95, 0.4)
+	shed_lbl.position = Vector3(0.0, 3.35, -2.95)
+	shed_lbl.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	shed.add_child(shed_lbl)
 
 	var shed_light = OmniLight3D.new()
-	shed_light.light_color = Color(1.0, 0.85, 0.55)
-	shed_light.light_energy = 2.6
-	shed_light.omni_range = 10.0
-	shed_light.position = Vector3(0.0, 2.25, 0.0)
+	shed_light.light_color = Color(1.0, 0.88, 0.58)
+	shed_light.light_energy = 2.8
+	shed_light.omni_range = 12.0
+	shed_light.position = Vector3(0.0, 2.7, 0.0)
 	shed.add_child(shed_light)
 
 	var bike_cols = [
@@ -593,13 +827,60 @@ func _build_school_compound_and_front_neighborhood(mat_cream: StandardMaterial3D
 		Color(0.18, 0.45, 0.88)  # Aashutosh's blue cycle
 	]
 	for i in range(3):
-		var bz = -1.6 + float(i) * 1.6
+		var bx = -4.2 + float(i) * 2.6
 		var bike = _build_parked_bicycle(bike_cols[i])
-		bike.position = Vector3(0.0, 0.0, bz)
-		bike.rotation_degrees = Vector3(0.0, 82.0, 0.0)
+		bike.position = Vector3(bx, 0.0, 0.0)
+		bike.rotation_degrees = Vector3(0.0, 8.0, 0.0)
 		shed.add_child(bike)
 
-	solid_boxes.append(Rect2(-8.6, 28.2, 4.8, 6.6))
+	solid_boxes.append(Rect2(19.6, 27.0, 16.8, 6.0))
+
+	# 5. LEFT BOUNDARY WALL & OPEN LEFT EXIT GATE TO BUS STAND (X = -47.5, Z = 10.0)!
+	var lw_north = CSGBox3D.new()
+	lw_north.size = Vector3(0.6, 2.8, 49.0)
+	lw_north.position = Vector3(-47.5, 1.4, -19.5)
+	lw_north.material = mat_slogan_wall
+	sg.add_child(lw_north)
+
+	var lw_south = CSGBox3D.new()
+	lw_south.size = Vector3(0.6, 2.8, 30.0)
+	lw_south.position = Vector3(-47.5, 1.4, 30.0)
+	lw_south.material = mat_slogan_wall
+	sg.add_child(lw_south)
+
+	for pz in [5.5, 14.5]:
+		var lp = CSGBox3D.new()
+		lp.size = Vector3(1.1, 4.4, 1.1)
+		lp.position = Vector3(-47.5, 2.2, pz)
+		lp.material = mat_terracotta
+		sg.add_child(lp)
+
+	var left_arch = CSGBox3D.new()
+	left_arch.size = Vector3(0.9, 0.9, 10.0)
+	left_arch.position = Vector3(-47.5, 4.6, 10.0)
+	left_arch.material = mat_cream
+	sg.add_child(left_arch)
+
+	for gz in [6.0, 14.0]:
+		var leaf = CSGBox3D.new()
+		leaf.size = Vector3(2.8, 2.4, 0.12)
+		leaf.position = Vector3(-48.8, 1.2, gz)
+		leaf.rotation_degrees = Vector3(0.0, -20.0 if gz < 10.0 else 20.0, 0.0)
+		leaf.material = mat_iron
+		sg.add_child(leaf)
+
+	var left_gate_lbl = Label3D.new()
+	left_gate_lbl.text = "🚪 लेफ्ट गेट ➔ पानसेमल बस स्टैंड रोड (BUS STAND EXIT)"
+	left_gate_lbl.font_size = 24
+	left_gate_lbl.modulate = Color(0.45, 1.0, 0.65)
+	left_gate_lbl.outline_size = 5
+	left_gate_lbl.position = Vector3(-46.8, 4.6, 10.0)
+	left_gate_lbl.rotation_degrees = Vector3(0.0, 90.0, 0.0)
+	sg.add_child(left_gate_lbl)
+
+	gate_beacon = _create_beacon(Color(0.35, 1.0, 0.65, 0.24))
+	gate_beacon.position = Vector3(-48.5, 3.0, 10.0)
+	add_child(gate_beacon)
 
 func _build_indian_house(pos: Vector3, wall_col: Color, face_right: bool) -> void:
 	var h = Node3D.new()
@@ -690,20 +971,20 @@ func _build_long_town_route() -> void:
 	var mat_pole = _create_mat(Color(0.18, 0.18, 0.22), 0.5, 0.7)
 	var mat_bulb = _create_mat(Color(1.0, 0.90, 0.60), 0.1, 0.0, Color(1.0, 0.85, 0.45), 4.0)
 
-	# Segment 1: Eastbound Bazaar & Residential Houses (X = 18..70, along Z = 21.0 and Z = 41.0)
-	var east_shops = [
-		{"x": 20.0, "z": 21.2, "col": Color(0.84, 0.68, 0.48), "sign": "☕ शर्मा चाय & नाश्ता", "aw": Color(0.75, 0.22, 0.16)},
-		{"x": 22.0, "z": 40.8, "col": Color(0.64, 0.78, 0.72), "sign": "📚 वर्मा बुक डिपो", "aw": Color(0.16, 0.42, 0.68)},
-		{"x": 36.0, "z": 21.2, "col": Color(0.88, 0.76, 0.68), "sign": "🛒 गुप्ता किराना स्टोर", "aw": Color(0.22, 0.58, 0.30)},
-		{"x": 38.0, "z": 40.8, "col": Color(0.78, 0.64, 0.78), "sign": "💊 बालाजी मेडिकल", "aw": Color(0.72, 0.28, 0.22)},
-		{"x": 52.0, "z": 21.2, "col": Color(0.74, 0.82, 0.88), "sign": "📱 श्रीजी मोबाइल", "aw": Color(0.20, 0.45, 0.72)},
-		{"x": 54.0, "z": 40.8, "col": Color(0.90, 0.78, 0.56), "sign": "🍲 आनंद भोजनालय", "aw": Color(0.80, 0.42, 0.14)}
+	# Segment 1: Westbound Bazaar & Houses out of School Left Gate (X = -56..-112, along Z = 0.2 and Z = 19.8)
+	var west_shops = [
+		{"x": -58.0, "z": 0.2, "col": Color(0.84, 0.68, 0.48), "sign": "☕ शर्मा चाय & नाश्ता", "aw": Color(0.75, 0.22, 0.16)},
+		{"x": -60.0, "z": 19.8, "col": Color(0.64, 0.78, 0.72), "sign": "📚 वर्मा बुक डिपो", "aw": Color(0.16, 0.42, 0.68)},
+		{"x": -76.0, "z": 0.2, "col": Color(0.88, 0.76, 0.68), "sign": "🛒 गुप्ता किराना स्टोर", "aw": Color(0.22, 0.58, 0.30)},
+		{"x": -78.0, "z": 19.8, "col": Color(0.78, 0.64, 0.78), "sign": "💊 बालाजी मेडिकल", "aw": Color(0.72, 0.28, 0.22)},
+		{"x": -96.0, "z": 0.2, "col": Color(0.74, 0.82, 0.88), "sign": "📱 श्रीजी मोबाइल", "aw": Color(0.20, 0.45, 0.72)},
+		{"x": -98.0, "z": 19.8, "col": Color(0.90, 0.78, 0.56), "sign": "🍲 आनंद भोजनालय", "aw": Color(0.80, 0.42, 0.14)}
 	]
 
-	for s in east_shops:
+	for s in west_shops:
 		var sx: float = s["x"]
 		var sz: float = s["z"]
-		var face_z: float = 1.0 if sz < 31.0 else -1.0
+		var face_z: float = 1.0 if sz < 10.0 else -1.0
 
 		var bldg = CSGBox3D.new()
 		bldg.size = Vector3(8.5, 5.4, 6.2)
@@ -733,18 +1014,18 @@ func _build_long_town_route() -> void:
 		lbl.rotation_degrees = Vector3(0.0, 0.0 if face_z > 0.0 else 180.0, 0.0)
 		add_child(lbl)
 
-	# Streetlamps along Eastbound Road
-	for lx in [22.0, 42.0, 62.0, 78.0]:
+	# Streetlamps along Westbound Road
+	for lx in [-60.0, -80.0, -100.0, -120.0]:
 		var pole = CSGCylinder3D.new()
 		pole.radius = 0.07
 		pole.height = 4.8
-		pole.position = Vector3(lx, 2.4, 25.4)
+		pole.position = Vector3(lx, 2.4, 4.4)
 		pole.material = mat_pole
 		add_child(pole)
 
 		var lamp = CSGSphere3D.new()
 		lamp.radius = 0.18
-		lamp.position = Vector3(lx, 4.75, 25.9)
+		lamp.position = Vector3(lx, 4.75, 4.9)
 		lamp.material = mat_bulb
 		add_child(lamp)
 
@@ -755,35 +1036,35 @@ func _build_long_town_route() -> void:
 		omni.position = lamp.position
 		add_child(omni)
 
-	# Chowk Directional Signboard at X = 83.0, Z = 31.0 (Turn Left / North!)
+	# Chowk Directional Signboard at X = -131.2, Z = 10.0 (Turn Right / North!)
 	var chowk_pole = CSGCylinder3D.new()
 	chowk_pole.radius = 0.08
 	chowk_pole.height = 4.2
-	chowk_pole.position = Vector3(84.2, 2.1, 31.0)
+	chowk_pole.position = Vector3(-131.5, 2.1, 10.0)
 	chowk_pole.material = mat_pole
 	add_child(chowk_pole)
 
 	var chowk_board = CSGBox3D.new()
-	chowk_board.size = Vector3(0.16, 1.1, 4.4)
-	chowk_board.position = Vector3(84.0, 3.6, 31.0)
+	chowk_board.size = Vector3(0.16, 1.1, 4.6)
+	chowk_board.position = Vector3(-131.3, 3.6, 10.0)
 	chowk_board.material = _create_mat(Color(0.08, 0.32, 0.20), 0.5)
 	add_child(chowk_board)
 
 	var chowk_lbl = Label3D.new()
-	chowk_lbl.text = "⬅ बाएँ मुड़ें: पानसेमल बस स्टैंड (55M)"
+	chowk_lbl.text = "➡ दाएँ मुड़ें: पानसेमल बस स्टैंड (60M)"
 	chowk_lbl.font_size = 24
 	chowk_lbl.modulate = Color(1.0, 0.92, 0.30)
 	chowk_lbl.outline_size = 5
-	chowk_lbl.position = Vector3(83.85, 3.6, 31.0)
-	chowk_lbl.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	chowk_lbl.position = Vector3(-131.15, 3.6, 10.0)
+	chowk_lbl.rotation_degrees = Vector3(0.0, 90.0, 0.0)
 	add_child(chowk_lbl)
 
-	# Segment 2: Northbound Highway Shops & Houses (X = 68 & 88, Z = 16 down to -18)
+	# Segment 2: Northbound Highway Shops (X = -135 & -115, Z = -6 down to -42)
 	var north_shops = [
-		{"x": 68.0, "z": 14.0, "col": Color(0.80, 0.72, 0.62), "sign": "🔧 राजू ऑटो रिपेयर", "aw": Color(0.24, 0.42, 0.65)},
-		{"x": 88.2, "z": 10.0, "col": Color(0.86, 0.74, 0.58), "sign": "🥤 बालाजी जूस सेंटर", "aw": Color(0.82, 0.32, 0.16)},
-		{"x": 68.0, "z": -2.0, "col": Color(0.72, 0.80, 0.74), "sign": "🏨 अपना ढाबा & स्नैक्स", "aw": Color(0.22, 0.55, 0.28)},
-		{"x": 88.2, "z": -8.0, "col": Color(0.82, 0.68, 0.74), "sign": "🧳 यात्री विश्राम गृह", "aw": Color(0.58, 0.25, 0.42)}
+		{"x": -135.2, "z": -6.0, "col": Color(0.80, 0.72, 0.62), "sign": "🔧 राजू ऑटो रिपेयर", "aw": Color(0.24, 0.42, 0.65)},
+		{"x": -114.8, "z": -12.0, "col": Color(0.86, 0.74, 0.58), "sign": "🥤 बालाजी जूस सेंटर", "aw": Color(0.82, 0.32, 0.16)},
+		{"x": -135.2, "z": -24.0, "col": Color(0.72, 0.80, 0.74), "sign": "🏨 अपना ढाबा & स्नैक्स", "aw": Color(0.22, 0.55, 0.28)},
+		{"x": -114.8, "z": -32.0, "col": Color(0.82, 0.68, 0.74), "sign": "🧳 यात्री विश्राम गृह", "aw": Color(0.58, 0.25, 0.42)}
 	]
 
 	for s in north_shops:
@@ -820,17 +1101,17 @@ func _build_long_town_route() -> void:
 		add_child(lbl)
 
 	# Streetlamps along Northbound Highway
-	for lz in [16.0, 0.0, -16.0]:
+	for lz in [-6.0, -22.0, -38.0]:
 		var pole = CSGCylinder3D.new()
 		pole.radius = 0.07
 		pole.height = 4.8
-		pole.position = Vector3(72.2, 2.4, lz)
+		pole.position = Vector3(CHOWK_X - 5.8, 2.4, lz)
 		pole.material = mat_pole
 		add_child(pole)
 
 		var lamp = CSGSphere3D.new()
 		lamp.radius = 0.18
-		lamp.position = Vector3(72.7, 4.75, lz)
+		lamp.position = Vector3(CHOWK_X - 5.3, 4.75, lz)
 		lamp.material = mat_bulb
 		add_child(lamp)
 
@@ -842,17 +1123,17 @@ func _build_long_town_route() -> void:
 		add_child(omni)
 
 func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: StandardMaterial3D, mat_tin: StandardMaterial3D) -> void:
-	# 1. Illuminated Bus Stand Entrance Archway at (X = 78.0, Z = -26.5)
+	# 1. Illuminated Bus Stand Entrance Archway at (X = -125.0, Z = -49.5)
 	for px in [CHOWK_X - 6.8, CHOWK_X + 6.8]:
 		var p = CSGBox3D.new()
 		p.size = Vector3(0.8, 4.8, 0.8)
-		p.position = Vector3(px, 2.4, -26.5)
+		p.position = Vector3(px, 2.4, -49.5)
 		p.material = mat_iron
 		add_child(p)
 
 	var arch_top = CSGBox3D.new()
 	arch_top.size = Vector3(14.6, 1.1, 0.7)
-	arch_top.position = Vector3(CHOWK_X, 4.9, -26.5)
+	arch_top.position = Vector3(CHOWK_X, 4.9, -49.5)
 	arch_top.material = _create_mat(Color(0.10, 0.22, 0.42), 0.5)
 	add_child(arch_top)
 
@@ -861,17 +1142,17 @@ func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: Standard
 	arch_lbl.font_size = 32
 	arch_lbl.modulate = Color(1.0, 0.90, 0.28)
 	arch_lbl.outline_size = 6
-	arch_lbl.position = Vector3(CHOWK_X, 4.9, -26.10)
+	arch_lbl.position = Vector3(CHOWK_X, 4.9, -49.10)
 	add_child(arch_lbl)
 
 	stand_beacon = _create_beacon(Color(0.3, 0.9, 1.0, 0.22))
-	stand_beacon.position = Vector3(CHOWK_X, 3.0, -28.5)
+	stand_beacon.position = Vector3(CHOWK_X, 3.0, -51.5)
 	add_child(stand_beacon)
 
-	# 2. Passenger Terminal Canopy & Ticket Counter (Z = -54.0)
+	# 2. Passenger Terminal Canopy & Ticket Counter (Z = -78.5)
 	var canopy = CSGBox3D.new()
 	canopy.size = Vector3(34.0, 0.22, 6.8)
-	canopy.position = Vector3(CHOWK_X, 3.8, -53.5)
+	canopy.position = Vector3(CHOWK_X, 3.8, -78.5)
 	canopy.material = mat_tin
 	add_child(canopy)
 
@@ -879,13 +1160,13 @@ func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: Standard
 		var col = CSGCylinder3D.new()
 		col.radius = 0.14
 		col.height = 3.8
-		col.position = Vector3(cx, 1.9, -51.0)
+		col.position = Vector3(cx, 1.9, -76.0)
 		col.material = mat_iron
 		add_child(col)
 
 	var counter = CSGBox3D.new()
 	counter.size = Vector3(7.2, 3.4, 2.8)
-	counter.position = Vector3(CHOWK_X - 9.5, 1.7, -54.5)
+	counter.position = Vector3(CHOWK_X - 9.5, 1.7, -79.5)
 	counter.material = mat_cream
 	add_child(counter)
 
@@ -893,7 +1174,7 @@ func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: Standard
 	counter_lbl.text = "🎫 टिकट घर (TICKET COUNTER)"
 	counter_lbl.font_size = 24
 	counter_lbl.modulate = Color(1.0, 0.85, 0.25)
-	counter_lbl.position = Vector3(CHOWK_X - 9.5, 2.9, -53.0)
+	counter_lbl.position = Vector3(CHOWK_X - 9.5, 2.9, -78.0)
 	add_child(counter_lbl)
 
 	# Warm Bus Stand Floodlights
@@ -902,34 +1183,34 @@ func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: Standard
 		fl.light_color = Color(1.0, 0.88, 0.65)
 		fl.light_energy = 2.6
 		fl.omni_range = 18.0
-		fl.position = Vector3(fx, 4.4, -39.0)
+		fl.position = Vector3(fx, 4.4, -63.0)
 		add_child(fl)
 
 	# 3. THREE PARKED 3D BUSES IN BAYS!
 	_build_3d_bus(
 		"indore",
-		Vector3(66.5, 0.0, -40.5),
+		Vector3(CHOWK_X - 11.5, 0.0, -63.5),
 		Color(0.92, 0.45, 0.12),
 		Color(0.96, 0.94, 0.86),
 		"🚌 इंदौर एक्सप्रेस (INDORE)"
 	)
 	_build_3d_bus(
 		"ujjain",
-		Vector3(75.5, 0.0, -44.0),
+		Vector3(CHOWK_X - 2.5, 0.0, -67.0),
 		Color(0.14, 0.36, 0.72),
 		Color(0.92, 0.95, 0.98),
 		"🚌 उज्जैन महाकाल (UJJAIN)"
 	)
 	_build_3d_bus(
 		"bhangarh",
-		Vector3(86.0, 0.0, -41.5),
+		Vector3(CHOWK_X + 8.0, 0.0, -64.5),
 		Color(0.76, 0.14, 0.14),
 		Color(0.98, 0.88, 0.62),
 		"🚌 भानगढ़ / अलवर एक्सप्रेस"
 	)
 
 	bus_beacon = _create_beacon(Color(1.0, 0.85, 0.2, 0.22))
-	bus_beacon.position = Vector3(82.8, 3.0, -41.5)
+	bus_beacon.position = Vector3(CHOWK_X + 4.8, 3.0, -64.5)
 	bus_beacon.visible = false
 	add_child(bus_beacon)
 
@@ -1044,7 +1325,7 @@ func _build_smart_cash_locker() -> void:
 	kiosk.add_child(screen)
 
 	var lbl = Label3D.new()
-	lbl.text = "🔐 SMART CASH LOCKER\n💰 ₹3,000 EMERGENCY"
+	lbl.text = "🔐 TEAM SAVING LOCKER\n💰 3-LEVEL VAULT (₹3,000)"
 	lbl.font_size = 18
 	lbl.modulate = Color(0.45, 1.0, 0.65)
 	lbl.outline_size = 4
@@ -1103,12 +1384,12 @@ func _build_characters() -> void:
 	player_root.add_child(player_visual)
 
 	sahil_node = _build_friend_model("sahil")
-	sahil_node.position = Vector3(-0.6, 0.0, 30.0)
+	sahil_node.position = Vector3(16.0, 0.0, 25.0)
 	sahil_node.rotation.y = PI * 0.5
 	add_child(sahil_node)
 
 	aashu_node = _build_friend_model("aashu")
-	aashu_node.position = Vector3(-0.6, 0.0, 33.0)
+	aashu_node.position = Vector3(16.0, 0.0, 28.0)
 	aashu_node.rotation.y = PI * 0.5
 	add_child(aashu_node)
 
@@ -1503,7 +1784,7 @@ func _build_ui() -> void:
 	ec_vbox.add_child(ec_title)
 
 	var ec_desc = Label.new()
-	ec_desc.text = "स्कूल साइड गेट से निकलकर तीनों दोस्त पानसेमल बस स्टैंड पहुँचे!\nभानगढ़ एक्सप्रेस बस भी मिल गई और स्मार्ट लॉकर पज़ल से पूरे ₹3,000 भी मिल गए।\nअब भानगढ़ का रोमांचक सफ़र शुरू होने जा रहा है!"
+	ec_desc.text = "बॉयज़ स्कूल के लेफ्ट गेट से निकलकर तीनों दोस्त पानसेमल बस स्टैंड पहुँचे!\nभानगढ़ एक्सप्रेस बस भी मिल गई और टीम सेविंग लॉकर की 3 लेवल सॉल्व करके पूरे ₹3,000 मिल गए।\nअब भानगढ़ का रोमांचक सफ़र शुरू होने जा रहा है!"
 	ec_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ec_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ec_desc.add_theme_font_size_override("font_size", 15)
@@ -1571,7 +1852,7 @@ func _build_puzzle_modal() -> void:
 	hdr_panel.add_child(hdr)
 
 	puzzle_stage_lbl = Label.new()
-	puzzle_stage_lbl.text = "🔐 SMART CASH LOCKER"
+	puzzle_stage_lbl.text = "🔐 TEAM SAVING LOCKER"
 	puzzle_stage_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	puzzle_stage_lbl.add_theme_font_size_override("font_size", 18)
 	puzzle_stage_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.35))
@@ -1685,7 +1966,7 @@ func _load_puzzle_stage(stage: int) -> void:
 		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 		_build_stage3_magic_matrix()
 	else:
-		puzzle_stage_lbl.text = "🔓 PANSEMAL SMART VAULT — ALL LOCKS BYPASSED!"
+		puzzle_stage_lbl.text = "🔓 TEAM SAVING LOCKER — ALL 3 LEVELS SOLVED!"
 		puzzle_cash_lbl.text = "💰 VAULT: ₹3,000 / ₹3,000"
 		puzzle_status_lbl.text = ""
 		_build_puzzle_victory()
@@ -2288,31 +2569,31 @@ func _start_cycle_intro() -> void:
 	current_phase = Phase.CYCLE_INTRO
 	if CheckpointManager:
 		CheckpointManager.set_controls_suppressed(true)
-	player_pos = Vector3(-1.5, 0.0, 31.5)
+	player_pos = Vector3(17.5, 0.0, 26.5)
 	player_root.position = player_pos
-	player_yaw = -PI * 0.5 # Facing East (+X) toward Right Side Gate
+	player_yaw = PI * 0.42 # Facing West-Northwest toward Grand School, Flag Dais & Left Exit Gate
 	player_root.rotation.y = player_yaw
 	player_visual.rotation.y = PI
 
-	sahil_node.position = Vector3(0.4, 0.0, 29.8)
+	sahil_node.position = Vector3(16.0, 0.0, 25.0)
 	sahil_node.rotation.y = atan2(player_pos.x - sahil_node.position.x, player_pos.z - sahil_node.position.z)
-	aashu_node.position = Vector3(0.4, 0.0, 33.2)
+	aashu_node.position = Vector3(16.0, 0.0, 28.0)
 	aashu_node.rotation.y = atan2(player_pos.x - aashu_node.position.x, player_pos.z - aashu_node.position.z)
 
 	cam_pivot.position = Vector3(0.0, 1.55, 0.0)
 	cam.position = Vector3(0.2, 0.4, 3.6)
 	cam.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
 
-	banner_label.text = "🏫 स्कूल साइकिल स्टैंड (साइकिल पार्क करके बैग उठाएँ)"
+	banner_label.text = "🏫 बॉयज़ स्कूल साइकिल स्टैंड (साइकिल पार्क कर बैग उठाएँ)"
 	dist_label.text = "🎬 INTRO"
 
 	_run_dialogue_sequence([
 		{
-			"speaker": "🧢 साहिल (SAHIL) — [साइकिल स्टैंड के पास]",
+			"speaker": "🧢 साहिल (SAHIL) — [बॉयज़ स्कूल साइकिल स्टैंड]",
 			"avatar": tex_avatar_sahil,
 			"color": Color(1.0, 0.85, 0.30),
 			"voice": "bus_intro_sahil",
-			"text": "\"चलो भाई, हम तीनों ने अपनी-अपनी साइकिल स्कूल स्टैंड में लॉक कर दी है। अपने बैग संभाल लो—अब दाहिनी तरफ वाले साइड गेट से बाहर निकलकर बस स्टैंड चलते हैं!\""
+			"text": "\"चलो भाई, हम तीनों ने अपनी-अपनी साइकिल स्कूल के साइकिल स्टैंड में लॉक कर दी है। अपने बैग संभाल लो—अब स्कूल मैदान के बाईं तरफ वाले (Left) गेट से बाहर निकलकर बस स्टैंड चलते हैं!\""
 		},
 		{
 			"speaker": "👓 आशुतोष (AASHUTOSH) — [बैग कंधे पर टांगते हुए]",
@@ -2326,7 +2607,7 @@ func _start_cycle_intro() -> void:
 			"avatar": tex_avatar_player,
 			"color": Color(0.35, 0.95, 1.0),
 			"voice": "bus_intro_player",
-			"text": "\"सही कहा! चलो स्कूल के साइड गेट से निकलकर पानसेमल बस स्टैंड की ओर चलते हैं और भानगढ़ की बस ढूंढते हैं!\""
+			"text": "\"सही कहा! चलो स्कूल के लेफ्ट गेट से निकलकर पानसेमल बस स्टैंड की ओर चलते हैं और भानगढ़ की बस ढूंढते हैं!\""
 		}
 	], _begin_walk_to_bus_stand)
 
@@ -2337,17 +2618,17 @@ func _begin_walk_to_bus_stand() -> void:
 	skip_walk_btn.visible = true
 	cam.position = Vector3(0.35, 0.22, 2.8)
 	cam.rotation_degrees = Vector3(-8.0, 0.0, 0.0)
-	banner_label.text = "🚪 साइड गेट (+X) से निकलकर बस स्टैंड की ओर चलें"
+	banner_label.text = "🚪 स्कूल मैदान के बाईं ओर लेफ्ट गेट से बस स्टैंड की तरफ चलें"
 
 func _on_skip_walk_pressed() -> void:
 	if current_phase != Phase.WALK_TO_BUS_STAND:
 		return
-	player_pos = Vector3(CHOWK_X, 0.0, -28.0)
+	player_pos = Vector3(CHOWK_X, 0.0, -51.5)
 	player_yaw = 0.0
 	player_root.position = player_pos
 	player_root.rotation.y = player_yaw
-	sahil_node.position = Vector3(CHOWK_X - 1.5, 0.0, -26.5)
-	aashu_node.position = Vector3(CHOWK_X + 1.5, 0.0, -26.5)
+	sahil_node.position = Vector3(CHOWK_X - 1.5, 0.0, -50.0)
+	aashu_node.position = Vector3(CHOWK_X + 1.5, 0.0, -50.0)
 	_enter_bus_stand_search()
 
 func _enter_bus_stand_search() -> void:
@@ -2412,21 +2693,21 @@ func _start_money_convo_outside_bus() -> void:
 			"avatar": tex_avatar_aashu,
 			"color": Color(0.45, 0.82, 1.0),
 			"voice": "bus_money_aashu",
-			"text": "\"और मेरे पास कुल ₹350 बचे हैं! मिलाकर सिर्फ़ ₹800 हुए... भानगढ़ तक तीनों के टिकट और इमरजेंसी के लिए कम से कम ₹3,000 तो लगेंगे!\""
+			"text": "\"और मेरे पास कुल ₹350 बचे हैं! मिलाकर सिर्फ़ ₹800 हुए... इतने कम पैसों में तो तीनों के लिए बस की टिकट भी नहीं मिल पाएगी!\""
 		},
 		{
-			"speaker": "🧢 साहिल (SAHIL) — [स्मार्ट कैश लॉकर दिखाते हुए]",
+			"speaker": "🧢 साहिल (SAHIL) — [टीम सेविंग लॉकर की तरफ देखते हुए]",
 			"avatar": tex_avatar_sahil,
 			"color": Color(1.0, 0.85, 0.30),
 			"voice": "bus_locker_sahil",
-			"text": "\"अरे हाँ! वो सामने चमकता हुआ 'स्मार्ट डिजिटल कैश लॉकर' देखो! मेरे भैया ने इमरजेंसी के ₹3,000 इसी में डाले थे—पर इसे खोलने के लिए 3-लेवल दिमागी पज़ल सॉल्व करना होगा!\""
+			"text": "\"चलो भाई, लगता है हमको अभी हमारा 'टीम सेविंग लॉकर' खोलना ही होगा—क्योंकि हमारे पास जितने पैसे हैं उससे तो हम बस की टिकट भी नहीं ले पाएंगे!\""
 		},
 		{
 			"speaker": "🎒 तू (YOU / खिलाड़ी)",
 			"avatar": tex_avatar_player,
 			"color": Color(0.35, 0.95, 1.0),
 			"voice": "bus_locker_player",
-			"text": "\"कमाल है! चलो फिर तीनों मिलकर दिमाग लगाते हैं और पज़ल सॉल्व करके पूरे ₹3,000 निकालते हैं!\""
+			"text": "\"हाँ भाई! और उसके लिए हमें वो 3 लेवल (Puzzle) सॉल्व करनी होंगी—तभी पूरे ₹3,000 निकलेंगे! चलो लॉकर खोलते हैं!\""
 		}
 	], _ready_for_locker_puzzle)
 
@@ -2436,8 +2717,8 @@ func _ready_for_locker_puzzle() -> void:
 		CheckpointManager.set_controls_suppressed(false)
 	if bus_beacon: bus_beacon.visible = false
 	if locker_beacon: locker_beacon.visible = true
-	banner_label.text = "🔐 स्मार्ट कैश लॉकर पज़ल सॉल्व करें (UNLOCK ₹3,000)"
-	_show_toast("🔐 दाहिनी तरफ हरे 'SMART CASH LOCKER' पर जाएँ या [E] दबाकर ₹3,000 का पज़ल खोलें!", 4.5)
+	banner_label.text = "🔐 टीम सेविंग लॉकर पज़ल सॉल्व करें (UNLOCK ₹3,000)"
+	_show_toast("🔐 दाहिनी तरफ हरे 'TEAM SAVING LOCKER' पर जाएँ या [E] दबाकर 3 लेवल पज़ल खोलें!", 4.5)
 
 func _start_money_celebration_dialogue() -> void:
 	current_phase = Phase.MONEY_CELEBRATION
@@ -2615,14 +2896,14 @@ func _handle_walking(delta: float) -> void:
 	_animate_limbs(player_visual, walk_anim_time, is_moving)
 
 	if current_phase == Phase.WALK_TO_BUS_STAND:
-		var rem_x = maxf(0.0, CHOWK_X - player_pos.x)
+		var rem_x = maxf(0.0, player_pos.x - CHOWK_X)
 		var rem_z = maxf(0.0, player_pos.z - BUS_STAND_ENTRY_Z)
 		var d = int(rem_x + rem_z)
 		dist_label.text = "📍 बस स्टैंड: %d M" % d
-		if player_pos.x > 14.0 and gate_beacon and gate_beacon.visible:
+		if player_pos.x < -50.0 and gate_beacon and gate_beacon.visible:
 			gate_beacon.visible = false
-			banner_label.text = "🚶 बाज़ार रोड से होते हुए चौक पर बाएँ मुड़ें ➔ बस स्टैंड"
-		if player_pos.x >= CHOWK_X - 8.0 and player_pos.z <= BUS_STAND_ENTRY_Z:
+			banner_label.text = "🚶 बाज़ार रोड से होते हुए चौक पर दाएँ मुड़ें ➔ बस स्टैंड"
+		if player_pos.x <= CHOWK_X + 8.0 and player_pos.z <= BUS_STAND_ENTRY_Z:
 			_enter_bus_stand_search()
 	elif current_phase == Phase.SEARCH_BUSES:
 		var d_bus = max(0, int(player_pos.distance_to(bhangarh_bus_spot)))
@@ -2694,7 +2975,7 @@ func _update_proximity_prompts() -> void:
 	elif current_phase == Phase.READY_FOR_PUZZLE:
 		if player_pos.distance_to(locker_pos) < 5.5:
 			active_interact_id = "open_locker"
-			prompt_txt = "🔐 [E] ₹3,000 स्मार्ट पज़ल लॉकर खोलें"
+			prompt_txt = "🔐 [E] टीम सेविंग लॉकर खोलें (3-LEVEL PUZZLE)"
 
 	if active_interact_id != "":
 		interact_btn.visible = true
