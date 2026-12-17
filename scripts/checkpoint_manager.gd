@@ -13,6 +13,7 @@ extends CanvasLayer
 var is_menu_open: bool = false
 var prev_mouse_mode: Input.MouseMode = Input.MOUSE_MODE_VISIBLE
 var force_show_controls: bool = false
+var suppress_mobile_controls: bool = false
 var control_mode: String = "adventure" # "adventure" or "vehicle"
 
 var hud_container: HBoxContainer
@@ -28,6 +29,12 @@ var dpad_node: Control
 var actions_node: Control
 var veh_steer_node: Control
 var veh_drive_node: Control
+
+# Persistent Top-Center Money Counter HUD
+var money_amount: int = 0
+var money_visible: bool = false
+var money_badge: PanelContainer
+var money_label: Label
 
 const CHAPTERS = [
 	{
@@ -85,6 +92,14 @@ const CHAPTERS = [
 		"title": "Bhangarh Ruins (भानगढ़ खंडहर — Chapter 2)",
 		"sub": "मध्यरात्रि में भानगढ़ के खंडहरों में कृपाल की खोज का मिशन",
 		"scene": "res://scenes/bhangarh_ruins.tscn"
+	},
+	{
+		"num": "8",
+		"icon": "🚌",
+		"id": "bus_stand",
+		"title": "Pansemal Bus Stand & ₹3,000 Puzzle",
+		"sub": "स्कूल में साइकिल पार्क कर बैग उठाना, भानगढ़ बस ढूंढना और ₹3,000 पज़ल",
+		"scene": "res://scenes/bus_stand.tscn"
 	}
 ]
 
@@ -123,6 +138,10 @@ func set_control_mode(mode: String) -> void:
 	control_mode = mode
 	_ensure_controls_visibility()
 
+func set_controls_suppressed(suppressed: bool) -> void:
+	suppress_mobile_controls = suppressed
+	_ensure_controls_visibility()
+
 func _update_mobile_controls_layout() -> void:
 	if not mobile_controls_root:
 		return
@@ -149,7 +168,7 @@ func _update_mobile_controls_layout() -> void:
 func _ensure_controls_visibility() -> void:
 	if not mobile_controls_root:
 		return
-	if is_menu_open:
+	if is_menu_open or suppress_mobile_controls:
 		mobile_controls_root.visible = false
 		return
 		
@@ -300,6 +319,73 @@ func build_hud() -> void:
 	toggle_btn.add_theme_font_size_override("font_size", 12)
 	toggle_btn.pressed.connect(toggle_menu)
 	hud_container.add_child(toggle_btn)
+	
+	# 3. Top-Center Money Count Badge (shown after solving the Bus Stand ₹3,000 puzzle)
+	money_badge = PanelContainer.new()
+	money_badge.name = "MoneyCenterHUD"
+	money_badge.anchors_preset = Control.PRESET_CENTER_TOP
+	money_badge.anchor_left = 0.5
+	money_badge.anchor_right = 0.5
+	money_badge.offset_left = -95
+	money_badge.offset_top = 10
+	money_badge.offset_right = 95
+	money_badge.offset_bottom = 54
+	money_badge.visible = money_visible
+	money_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	
+	var m_style = StyleBoxFlat.new()
+	m_style.bg_color = Color(0.05, 0.16, 0.10, 0.94)
+	m_style.border_width_left = 2
+	m_style.border_width_top = 2
+	m_style.border_width_right = 2
+	m_style.border_width_bottom = 2
+	m_style.border_color = Color(1.0, 0.85, 0.25, 0.98)
+	m_style.corner_radius_top_left = 14
+	m_style.corner_radius_top_right = 14
+	m_style.corner_radius_bottom_right = 14
+	m_style.corner_radius_bottom_left = 14
+	m_style.shadow_size = 10
+	m_style.shadow_color = Color(0.0, 0.8, 0.35, 0.35)
+	money_badge.add_theme_stylebox_override("panel", m_style)
+	hud_root.add_child(money_badge)
+	
+	money_label = Label.new()
+	money_label.text = "💰 ₹ %d" % money_amount
+	money_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	money_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	money_label.add_theme_font_size_override("font_size", 19)
+	money_label.add_theme_color_override("font_color", Color(0.45, 1.0, 0.55))
+	money_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 1))
+	money_label.add_theme_constant_override("outline_size", 4)
+	money_badge.add_child(money_label)
+
+func set_money(amount: int, show_badge: bool = true) -> void:
+	var increased = (amount > money_amount) or (show_badge and not money_visible)
+	money_amount = amount
+	money_visible = show_badge
+	if money_label:
+		money_label.text = "💰 ₹ %s" % _format_indian_currency(money_amount)
+	if money_badge:
+		money_badge.visible = money_visible
+		if money_visible and increased:
+			money_badge.pivot_offset = Vector2(95, 22)
+			money_badge.scale = Vector2(0.75, 0.75)
+			var tw = create_tween()
+			tw.tween_property(money_badge, "scale", Vector2(1.16, 1.16), 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(money_badge, "scale", Vector2(1.0, 1.0), 0.16)
+
+func hide_money() -> void:
+	money_visible = false
+	if money_badge:
+		money_badge.visible = false
+
+func _format_indian_currency(val: int) -> String:
+	var s = str(val)
+	if s.length() <= 3:
+		return s
+	var last3 = s.substr(s.length() - 3, 3)
+	var rest = s.substr(0, s.length() - 3)
+	return rest + "," + last3
 
 func build_modal() -> void:
 	modal_overlay = ColorRect.new()
@@ -558,6 +644,7 @@ func close_menu() -> void:
 func jump_to_scene(scene_path: String) -> void:
 	get_tree().paused = false
 	is_menu_open = false
+	suppress_mobile_controls = false
 	modal_overlay.visible = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	

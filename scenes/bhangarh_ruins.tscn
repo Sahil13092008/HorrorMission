@@ -1051,7 +1051,7 @@ theme_override_colors/font_color = Color(1, 1, 1, 1)
 theme_override_colors/font_hover_color = Color(1, 0.9, 0.3, 1)
 theme_override_font_sizes/font_size = 18
 theme_override_styles/normal = SubResource("StyleBoxFlat_Btn")
-text = "➔ PROCEED TO KRIPAL'S RESIDENCE (PANSEMAL)"
+text = "🚌 RETURN TO FRIENDS (BUS STAND)"
 
 [node name="ReplayBtn" type="Button" parent="CutsceneUI/ChapterCard/Margin/VBox/BtnBox"]
 custom_minimum_size = Vector2(260, 52)
