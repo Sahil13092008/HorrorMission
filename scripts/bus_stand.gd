@@ -3,12 +3,13 @@ extends Node3D
 # ==============================================================
 # BUS_STAND.GD
 # Post-Bhangarh Kripal POV Scene -> Return to the 3 Friends!
-# 1. Cycle Parking at Boys School Stand + Picking up Backpacks (Intro)
-# 2. Interactive Walk from School Gate to Pansemal Main Bus Stand
-# 3. Inspecting Parked Buses to Find "भानगढ़ / अलवर एक्सप्रेस"
-# 4. Outside Bhangarh Bus: Checking Money -> Only ₹800 combined, need ₹3,000!
-# 5. 3-Stage Brain Puzzle Mini-Game ("Smart Cash Vault") -> Rewards ₹3,000
-# 6. Top-Center Persistent Money HUD ("💰 ₹ 3,000") + Boarding Card
+# 1. Boys School Courtyard + Cycle Stand + Familiar Front Neighborhood Houses
+# 2. Exit via School's RIGHT SIDE GATE (+X) onto a ~135m Scenic Town & Bazaar Road
+# 3. Turn at Bazaar Chowk -> Arrive at Pansemal Main Bus Stand
+# 4. Inspect Parked Buses to Find "भानगढ़ / अलवर एक्सप्रेस"
+# 5. Outside Bhangarh Bus: Check Money -> Only ₹800 combined, need ₹3,000!
+# 6. Cyber-Vault 3-Stage Brain Puzzle Mini-Game -> Unlocks ₹3,000 + Real Hindi Voiceovers!
+# 7. Persistent Top-Center Money HUD ("💰 ₹ 3,000")
 # ==============================================================
 
 enum Phase {
@@ -25,23 +26,25 @@ enum Phase {
 var current_phase: Phase = Phase.CYCLE_INTRO
 
 # --- WALKING & CAMERA SETTINGS ---
-const WALK_SPEED: float = 4.8
-const SPRINT_SPEED: float = 7.4
-const BUS_STAND_ENTRY_Z: float = -16.5
+const WALK_SPEED: float = 5.4
+const SPRINT_SPEED: float = 8.4
+const CHOWK_X: float = 78.0
+const BUS_STAND_ENTRY_Z: float = -26.5
 
-# Walkable zones (School Yard -> Bazaar Road -> Pansemal Bus Stand Concourse)
+# Seamless overlapping walkable corridors:
+# 1. School Courtyard -> 2. Eastbound Side-Gate Road -> 3. Northbound Town Highway -> 4. Bus Stand Concourse
 const WALK_ZONES: Array[Rect2] = [
-	Rect2(-10.5, 24.0, 21.0, 15.0),   # School Cycle Stand Courtyard (X:-10.5..10.5, Z:24..39)
-	Rect2(-5.2, -16.5, 10.4, 41.5),   # Connecting Bazaar Road (X:-5.2..5.2, Z:-16.5..25)
-	Rect2(-18.5, -45.5, 37.0, 30.0)   # Pansemal Main Bus Stand (X:-18.5..18.5, Z:-45.5..-15.5)
+	Rect2(-9.5, 24.0, 21.0, 15.0),    # School Courtyard (X:-9.5..11.5, Z:24..39)
+	Rect2(10.0, 26.2, 73.5, 9.6),     # Eastbound Bazaar Road (X:10..83.5, Z:26.2..35.8)
+	Rect2(72.8, -28.0, 10.6, 63.8),   # Northbound Highway to Bus Stand (X:72.8..83.4, Z:-28..35.8)
+	Rect2(58.0, -56.0, 40.0, 31.0)    # Pansemal Bus Stand Concourse (X:58..98, Z:-56..-25)
 ]
 
-# Solid obstacle rectangles (Buses + Ticket Counter + Cycle Shed) in XZ plane
 var solid_boxes: Array[Rect2] = []
 
-var player_pos: Vector3 = Vector3(0.0, 0.0, 31.5)
-var player_yaw: float = 0.0       # 0 = facing -Z (North toward Bus Stand)
-var cam_pitch: float = -0.18
+var player_pos: Vector3 = Vector3(-1.5, 0.0, 31.5)
+var player_yaw: float = -PI * 0.5   # Facing East (+X) straight toward School Side Gate!
+var cam_pitch: float = -0.16
 var is_first_person: bool = false
 var walk_anim_time: float = 0.0
 var is_dragging_look: bool = false
@@ -49,12 +52,12 @@ var drag_touch_id: int = -1
 
 # Interactive targets at Bus Stand
 var bus_targets: Array[Dictionary] = []
-var locker_pos: Vector3 = Vector3(11.8, 0.0, -28.0)
-var bhangarh_bus_spot: Vector3 = Vector3(5.2, 0.0, -31.5)
+var locker_pos: Vector3 = Vector3(91.5, 0.0, -37.5)
+var bhangarh_bus_spot: Vector3 = Vector3(83.6, 0.0, -41.5)
 var checked_buses: Dictionary = {}
 var active_interact_id: String = ""
 
-# Dialogue state
+# Dialogue & Voice state
 var active_dialogues: Array[Dictionary] = []
 var dialogue_idx: int = 0
 var can_advance_dialogue: bool = false
@@ -73,6 +76,7 @@ var aashu_node: Node3D
 var locker_beacon: CSGCylinder3D
 var bus_beacon: CSGCylinder3D
 var stand_beacon: CSGCylinder3D
+var gate_beacon: CSGCylinder3D
 
 # Audio
 var audio_ambience: AudioStreamPlayer
@@ -80,6 +84,8 @@ var audio_footstep: AudioStreamPlayer
 var audio_bus_idle: AudioStreamPlayer
 var audio_sfx_click: AudioStreamPlayer
 var audio_sfx_unlock: AudioStreamPlayer
+var audio_voice: AudioStreamPlayer
+var voice_streams: Dictionary = {}
 
 # --- HUD UI ---
 var ui_root: CanvasLayer
@@ -106,11 +112,13 @@ var end_card: PanelContainer
 var replay_btn: Button
 var next_btn: Button
 
-# --- PUZZLE MINI-GAME UI ---
+# --- CYBER-VAULT PUZZLE MINI-GAME UI ---
 var puzzle_overlay: ColorRect
 var puzzle_panel: PanelContainer
 var puzzle_stage_lbl: Label
 var puzzle_cash_lbl: Label
+var puzzle_stepper_pills: Array[PanelContainer] = []
+var puzzle_stepper_lbls: Array[Label] = []
 var puzzle_stage_container: Control
 var puzzle_status_lbl: Label
 var puzzle_current_stage: int = 1
@@ -123,14 +131,21 @@ var code_attempts: int = 0
 var code_hint_lbl: Label
 
 # Puzzle Stage 2 (4x4 Power Circuit Connect)
-# Tile mask bits: 1=N, 2=E, 4=S, 8=W
 var circuit_base_masks: Array[int] = []
 var circuit_rots: Array[int] = []
 var circuit_powered: Array[bool] = []
 var circuit_tile_nodes: Array[Control] = []
+var circuit_btn_nodes: Array[Button] = []
 
 # Puzzle Stage 3 (3x3 Rupee Magic Matrix -> Sum ₹1,500)
 const MAGIC_FIXED = {0: 800, 4: 500, 5: 700, 7: 900}
+const NOTE_COLORS = {
+	100: Color(0.38, 0.24, 0.58),
+	200: Color(0.76, 0.38, 0.10),
+	300: Color(0.10, 0.44, 0.46),
+	400: Color(0.16, 0.32, 0.68),
+	600: Color(0.62, 0.18, 0.44)
+}
 var magic_board: Array[int] = [800, 0, 0, 0, 500, 700, 0, 900, 0]
 var magic_tray: Array[int] = [100, 200, 300, 400, 600]
 var selected_note: int = -1
@@ -174,8 +189,8 @@ func _setup_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky = Sky.new()
 	var sky_mat = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.03, 0.04, 0.10)
-	sky_mat.sky_horizon_color = Color(0.14, 0.10, 0.18)
+	sky_mat.sky_top_color = Color(0.03, 0.04, 0.11)
+	sky_mat.sky_horizon_color = Color(0.15, 0.10, 0.19)
 	sky_mat.ground_bottom_color = Color(0.02, 0.02, 0.03)
 	sky_mat.ground_horizon_color = Color(0.10, 0.08, 0.14)
 	sky.sky_material = sky_mat
@@ -186,8 +201,8 @@ func _setup_environment() -> void:
 	env.ambient_light_energy = 0.85
 
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.14, 0.14, 0.22)
-	env.fog_density = 0.0065
+	env.fog_light_color = Color(0.13, 0.13, 0.21)
+	env.fog_density = 0.0052
 	env.fog_aerial_perspective = 0.4
 
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
@@ -199,7 +214,7 @@ func _setup_environment() -> void:
 	add_child(world_env)
 
 	moon_light = DirectionalLight3D.new()
-	moon_light.light_color = Color(0.76, 0.84, 1.0)
+	moon_light.light_color = Color(0.78, 0.85, 1.0)
 	moon_light.light_energy = 1.1
 	moon_light.rotation_degrees = Vector3(-42.0, 28.0, 0.0)
 	moon_light.shadow_enabled = true
@@ -233,13 +248,25 @@ func _create_noise_pbr_mat(col: Color, freq: float, bump: float, rough: float) -
 	return m
 
 # ==============================================================
-# 2. AUDIO SETUP
+# 2. AUDIO SETUP (INCLUDING REAL HINDI NEURAL VOICE LINES!)
 # ==============================================================
 func _load_audio_safe(path: String) -> AudioStream:
 	if ResourceLoader.exists(path):
 		var res = load(path)
 		if res is AudioStream:
 			return res
+	if FileAccess.file_exists(path):
+		var f = FileAccess.open(path, FileAccess.READ)
+		if f:
+			var bytes = f.get_buffer(f.get_length())
+			if path.ends_with(".mp3"):
+				var mp3 = AudioStreamMP3.new()
+				mp3.data = bytes
+				return mp3
+			elif path.ends_with(".wav"):
+				var wav = AudioStreamWAV.new()
+				wav.data = bytes.slice(44) if bytes.size() > 44 else bytes
+				return wav
 	return null
 
 func _setup_audio() -> void:
@@ -249,7 +276,7 @@ func _setup_audio() -> void:
 
 	audio_ambience = AudioStreamPlayer.new()
 	audio_ambience.stream = _load_audio_safe("res://audio/street_ambience.wav")
-	audio_ambience.volume_db = -8.0
+	audio_ambience.volume_db = -10.0
 	root.add_child(audio_ambience)
 	if audio_ambience.stream:
 		audio_ambience.play()
@@ -267,13 +294,45 @@ func _setup_audio() -> void:
 
 	audio_sfx_click = AudioStreamPlayer.new()
 	audio_sfx_click.stream = _load_audio_safe("res://audio/radar_ping.wav")
-	audio_sfx_click.volume_db = -4.0
+	audio_sfx_click.volume_db = -5.0
 	root.add_child(audio_sfx_click)
 
 	audio_sfx_unlock = AudioStreamPlayer.new()
 	audio_sfx_unlock.stream = _load_audio_safe("res://audio/fir_stamp.wav")
 	audio_sfx_unlock.volume_db = 0.0
 	root.add_child(audio_sfx_unlock)
+
+	audio_voice = AudioStreamPlayer.new()
+	audio_voice.volume_db = 4.5
+	root.add_child(audio_voice)
+
+	var voice_keys = [
+		"bus_intro_sahil",
+		"bus_intro_aashu",
+		"bus_intro_player",
+		"bus_arrive_sahil",
+		"bus_check_indore_sahil",
+		"bus_check_ujjain_aashu",
+		"bus_found_aashu",
+		"bus_money_player",
+		"bus_money_sahil",
+		"bus_money_aashu",
+		"bus_locker_sahil",
+		"bus_locker_player",
+		"bus_win_sahil",
+		"bus_win_aashu"
+	]
+	for k in voice_keys:
+		voice_streams[k] = _load_audio_safe("res://audio/%s.mp3" % k)
+
+func _play_voice(key: String) -> void:
+	if not audio_voice:
+		return
+	audio_voice.stop()
+	var st = voice_streams.get(key, null)
+	if st:
+		audio_voice.stream = st
+		audio_voice.play()
 
 func _play_click(pitch: float = 1.15) -> void:
 	if audio_sfx_click and audio_sfx_click.stream:
@@ -286,7 +345,7 @@ func _play_unlock() -> void:
 		audio_sfx_unlock.play()
 
 # ==============================================================
-# 3. 3D WORLD CONSTRUCTION (SCHOOL STAND -> ROAD -> BUS STAND)
+# 3. 3D WORLD CONSTRUCTION (SCHOOL + SIDE GATE + 135M ROAD + BUS STAND)
 # ==============================================================
 func _build_world() -> void:
 	var mat_asphalt = _create_noise_pbr_mat(Color(0.11, 0.11, 0.13), 0.16, 2.8, 0.76)
@@ -298,113 +357,204 @@ func _build_world() -> void:
 	var mat_tin_roof = _create_mat(Color(0.26, 0.34, 0.44), 0.55, 0.5)
 	var mat_yellow_line = _create_mat(Color(0.95, 0.82, 0.18), 0.6)
 
-	# --- GROUND & ROAD SURFACES ---
-	# 1. Boys School Courtyard Floor (Z = 24..42)
+	# --- GROUND & ROAD NETWORK ---
+	# 1. Boys School Courtyard Floor (X:-11..11, Z:23..40)
 	var school_yard = CSGBox3D.new()
-	school_yard.size = Vector3(26.0, 0.2, 18.0)
-	school_yard.position = Vector3(0.0, -0.1, 33.0)
+	school_yard.size = Vector3(23.0, 0.2, 18.0)
+	school_yard.position = Vector3(0.0, -0.1, 31.5)
 	school_yard.material = mat_school_ground
 	add_child(school_yard)
 
-	# 2. Connecting Bazaar Road (Z = -16..24)
-	var road = CSGBox3D.new()
-	road.size = Vector3(11.0, 0.2, 42.0)
-	road.position = Vector3(0.0, -0.1, 4.0)
-	road.material = mat_asphalt
-	add_child(road)
+	# 1b. Familiar Front School Boulevard extending South (+Z = 40..84) so old town houses remain intact!
+	var front_road = CSGBox3D.new()
+	front_road.size = Vector3(11.0, 0.2, 46.0)
+	front_road.position = Vector3(0.0, -0.1, 63.0)
+	front_road.material = mat_asphalt
+	add_child(front_road)
 
-	# Sidewalks along road
-	for sx in [-6.8, 6.8]:
+	# 2. Eastbound Road out of Right Side Gate (X:10.5..83.5, Z:26..36)
+	var road_east = CSGBox3D.new()
+	road_east.size = Vector3(74.0, 0.2, 10.2)
+	road_east.position = Vector3(47.0, -0.1, 31.0)
+	road_east.material = mat_asphalt
+	add_child(road_east)
+
+	for sz in [25.0, 37.0]:
 		var sw = CSGBox3D.new()
-		sw.size = Vector3(2.8, 0.32, 40.0)
-		sw.position = Vector3(sx, 0.06, 4.0)
+		sw.size = Vector3(68.0, 0.30, 2.2)
+		sw.position = Vector3(44.5, 0.05, sz)
 		sw.material = mat_concrete
 		add_child(sw)
 
-	# Center Road Dashes
-	for dz in range(-14, 24, 5):
-		var dash = CSGBox3D.new()
-		dash.size = Vector3(0.22, 0.02, 2.2)
-		dash.position = Vector3(0.0, 0.01, float(dz))
-		dash.material = mat_yellow_line
-		add_child(dash)
+	for dx in range(14, 78, 5):
+		var dash_x = CSGBox3D.new()
+		dash_x.size = Vector3(2.2, 0.02, 0.22)
+		dash_x.position = Vector3(float(dx), 0.01, 31.0)
+		dash_x.material = mat_yellow_line
+		add_child(dash_x)
 
-	# 3. Pansemal Bus Stand Concourse (Z = -48..-15, X = -22..22)
+	# 3. Northbound Town Highway from Chowk (X:78.0) up to Bus Stand (Z:-26)
+	var road_north = CSGBox3D.new()
+	road_north.size = Vector3(11.2, 0.2, 64.0)
+	road_north.position = Vector3(CHOWK_X, -0.1, 4.0)
+	road_north.material = mat_asphalt
+	add_child(road_north)
+
+	for sx in [71.5, 84.5]:
+		var sw_n = CSGBox3D.new()
+		sw_n.size = Vector3(2.2, 0.30, 56.0)
+		sw_n.position = Vector3(sx, 0.05, 0.0)
+		sw_n.material = mat_concrete
+		add_child(sw_n)
+
+	for dz in range(-24, 29, 5):
+		var dash_z = CSGBox3D.new()
+		dash_z.size = Vector3(0.22, 0.02, 2.2)
+		dash_z.position = Vector3(CHOWK_X, 0.01, float(dz))
+		dash_z.material = mat_yellow_line
+		add_child(dash_z)
+
+	# 4. Pansemal Bus Stand Concourse (X:56..100, Z:-58..-25)
 	var concourse = CSGBox3D.new()
 	concourse.size = Vector3(44.0, 0.2, 34.0)
-	concourse.position = Vector3(0.0, -0.1, -31.5)
+	concourse.position = Vector3(CHOWK_X, -0.1, -41.5)
 	concourse.material = mat_asphalt
 	add_child(concourse)
 
-	# Elevated Passenger Platform (Back edge & Right side)
 	var platform = CSGBox3D.new()
 	platform.size = Vector3(38.0, 0.28, 6.5)
-	platform.position = Vector3(0.0, 0.04, -43.5)
+	platform.position = Vector3(CHOWK_X, 0.04, -53.5)
 	platform.material = mat_concrete
 	add_child(platform)
 
-	# --- ZONE A: BOYS SCHOOL HERITAGE GATE & CYCLE STAND ---
-	_build_school_cycle_stand(mat_cream, mat_terracotta, mat_iron, mat_tin_roof)
+	# --- BUILD ZONES ---
+	_build_school_compound_and_front_neighborhood(mat_cream, mat_terracotta, mat_iron, mat_tin_roof)
+	_build_long_town_route()
+	_build_bus_stand_terminal(mat_cream, mat_iron, mat_tin_roof)
 
-	# --- ZONE B: COLORFUL BAZAAR SHOPS & STREETLAMPS ---
-	_build_bazaar_road()
+func _build_school_compound_and_front_neighborhood(mat_cream: StandardMaterial3D, mat_terracotta: StandardMaterial3D, mat_iron: StandardMaterial3D, mat_tin: StandardMaterial3D) -> void:
+	var sg = Node3D.new()
+	sg.name = "SchoolCompound"
+	add_child(sg)
 
-	# --- ZONE C: PANSEMAL BUS STAND TERMINAL, BUSES & SMART CASH LOCKER ---
-	_build_bus_stand_terminal(mat_cream, mat_iron, mat_tin_roof, mat_concrete)
+	# North School Heritage Facade (Z = 21.5)
+	var school_wall = CSGBox3D.new()
+	school_wall.size = Vector3(23.0, 6.2, 2.4)
+	school_wall.position = Vector3(0.0, 3.1, 21.5)
+	school_wall.material = mat_cream
+	sg.add_child(school_wall)
 
-func _build_school_cycle_stand(mat_cream: StandardMaterial3D, mat_terracotta: StandardMaterial3D, mat_iron: StandardMaterial3D, mat_tin: StandardMaterial3D) -> void:
-	var school_group = Node3D.new()
-	school_group.name = "SchoolCycleZone"
-	add_child(school_group)
-
-	# Back School Building Wall behind Cycle Stand (Z = 40.5)
-	var back_wall = CSGBox3D.new()
-	back_wall.size = Vector3(24.0, 5.2, 0.8)
-	back_wall.position = Vector3(0.0, 2.6, 40.5)
-	back_wall.material = mat_cream
-	school_group.add_child(back_wall)
-
-	var top_trim = CSGBox3D.new()
-	top_trim.size = Vector3(24.4, 0.55, 1.0)
-	top_trim.position = Vector3(0.0, 5.1, 40.5)
-	top_trim.material = mat_terracotta
-	school_group.add_child(top_trim)
+	var cornice = CSGBox3D.new()
+	cornice.size = Vector3(23.6, 0.65, 2.7)
+	cornice.position = Vector3(0.0, 6.1, 21.5)
+	cornice.material = mat_terracotta
+	sg.add_child(cornice)
 
 	var school_sign = Label3D.new()
 	school_sign.text = "🏫 शासकीय उत्कृष्ट बालक उच्चतर माध्यमिक विद्यालय"
 	school_sign.font_size = 34
 	school_sign.modulate = Color(1.0, 0.88, 0.35)
 	school_sign.outline_size = 6
-	school_sign.position = Vector3(0.0, 4.1, 39.95)
-	school_sign.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-	school_group.add_child(school_sign)
+	school_sign.position = Vector3(0.0, 4.9, 22.8)
+	sg.add_child(school_sign)
 
-	# School Main Gate Pillars at Z = 24.5
-	for px in [-5.6, 5.6]:
-		var pillar = CSGBox3D.new()
-		pillar.size = Vector3(1.1, 3.8, 1.1)
-		pillar.position = Vector3(px, 1.9, 24.5)
-		pillar.material = mat_terracotta
-		school_group.add_child(pillar)
+	# Classroom windows + sunshades (chhajjas) on school building
+	var mat_win = _create_mat(Color(0.16, 0.24, 0.32), 0.3, 0.2, Color(0.95, 0.82, 0.45), 0.35)
+	for wx in [-7.5, -3.5, 3.5, 7.5]:
+		var win = CSGBox3D.new()
+		win.size = Vector3(2.0, 1.5, 0.12)
+		win.position = Vector3(wx, 2.8, 22.74)
+		win.material = mat_win
+		sg.add_child(win)
 
-	var gate_arch = CSGBox3D.new()
-	gate_arch.size = Vector3(12.2, 0.8, 0.9)
-	gate_arch.position = Vector3(0.0, 3.9, 24.5)
-	gate_arch.material = mat_cream
-	school_group.add_child(gate_arch)
+		var chhajja = CSGBox3D.new()
+		chhajja.size = Vector3(2.4, 0.12, 0.7)
+		chhajja.position = Vector3(wx, 3.65, 23.0)
+		chhajja.rotation_degrees = Vector3(14.0, 0.0, 0.0)
+		chhajja.material = mat_terracotta
+		sg.add_child(chhajja)
 
-	var gate_lbl = Label3D.new()
-	gate_lbl.text = "SCHOOL EXIT ➔ BUS STAND"
-	gate_lbl.font_size = 24
-	gate_lbl.modulate = Color(0.95, 0.95, 0.85)
-	gate_lbl.position = Vector3(0.0, 3.9, 23.95)
-	gate_lbl.rotation_degrees = Vector3(0.0, 180.0, 0.0)
-	school_group.add_child(gate_lbl)
+	# West Boundary Wall (X = -10.5)
+	var west_wall = CSGBox3D.new()
+	west_wall.size = Vector3(0.6, 2.4, 18.0)
+	west_wall.position = Vector3(-10.5, 1.2, 31.5)
+	west_wall.material = mat_cream
+	sg.add_child(west_wall)
 
-	# Cycle Parking Shed on Left (X = -5.5, Z = 33.5)
+	# South Front Compound Wall & School Main Gate (Z = 40.0) — preserves familiar front road!
+	for sx in [-7.5, 7.5]:
+		var sw = CSGBox3D.new()
+		sw.size = Vector3(6.2, 2.4, 0.6)
+		sw.position = Vector3(sx, 1.2, 40.0)
+		sw.material = mat_cream
+		sg.add_child(sw)
+
+	for px in [-4.2, 4.2]:
+		var gp = CSGBox3D.new()
+		gp.size = Vector3(0.9, 3.6, 0.9)
+		gp.position = Vector3(px, 1.8, 40.0)
+		gp.material = mat_terracotta
+		sg.add_child(gp)
+
+	var main_gate_arch = CSGBox3D.new()
+	main_gate_arch.size = Vector3(9.4, 0.75, 0.8)
+	main_gate_arch.position = Vector3(0.0, 3.8, 40.0)
+	main_gate_arch.material = mat_cream
+	sg.add_child(main_gate_arch)
+
+	# Familiar Neighborhood Houses visible outside School Main Gate (+Z = 48..76) so nothing feels deleted!
+	_build_indian_house(Vector3(-10.5, 0.0, 52.0), Color(0.74, 0.84, 0.88), true)
+	_build_indian_house(Vector3(10.5, 0.0, 54.0), Color(0.92, 0.78, 0.62), false)
+	_build_indian_house(Vector3(-10.5, 0.0, 68.0), Color(0.86, 0.72, 0.78), true)
+	_build_indian_house(Vector3(10.5, 0.0, 70.0), Color(0.76, 0.86, 0.72), false)
+
+	# East Boundary Wall with RIGHT-SIDE EXIT GATE (X = 11.0, Z = 31.0)!
+	for wz in [25.0, 37.5]:
+		var ew = CSGBox3D.new()
+		ew.size = Vector3(0.6, 2.5, 5.2)
+		ew.position = Vector3(11.0, 1.25, wz)
+		ew.material = mat_cream
+		sg.add_child(ew)
+
+	for pz in [28.0, 34.0]:
+		var ep = CSGBox3D.new()
+		ep.size = Vector3(0.9, 3.8, 0.9)
+		ep.position = Vector3(11.0, 1.9, pz)
+		ep.material = mat_terracotta
+		sg.add_child(ep)
+
+	var side_gate_arch = CSGBox3D.new()
+	side_gate_arch.size = Vector3(0.8, 0.8, 6.8)
+	side_gate_arch.position = Vector3(11.0, 3.9, 31.0)
+	side_gate_arch.material = mat_cream
+	sg.add_child(side_gate_arch)
+
+	# Open Iron Gate Leaves swung outward
+	for gz in [28.2, 33.8]:
+		var leaf = CSGBox3D.new()
+		leaf.size = Vector3(2.2, 2.2, 0.12)
+		leaf.position = Vector3(12.1, 1.1, gz)
+		leaf.rotation_degrees = Vector3(0.0, 18.0 if gz < 31.0 else -18.0, 0.0)
+		leaf.material = mat_iron
+		sg.add_child(leaf)
+
+	var side_gate_lbl = Label3D.new()
+	side_gate_lbl.text = "🚪 साइड गेट ➔ बस स्टैंड रोड (BUS STAND EXIT)"
+	side_gate_lbl.font_size = 22
+	side_gate_lbl.modulate = Color(0.45, 1.0, 0.65)
+	side_gate_lbl.outline_size = 5
+	side_gate_lbl.position = Vector3(10.4, 3.9, 31.0)
+	side_gate_lbl.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	sg.add_child(side_gate_lbl)
+
+	gate_beacon = _create_beacon(Color(0.35, 1.0, 0.65, 0.22))
+	gate_beacon.position = Vector3(12.5, 3.0, 31.0)
+	add_child(gate_beacon)
+
+	# Cycle Parking Shed on West side of Courtyard (X = -6.2, Z = 31.5)
 	var shed = Node3D.new()
-	shed.position = Vector3(-5.8, 0.0, 33.5)
-	school_group.add_child(shed)
+	shed.position = Vector3(-6.2, 0.0, 31.5)
+	sg.add_child(shed)
 
 	var roof = CSGBox3D.new()
 	roof.size = Vector3(4.5, 0.12, 6.2)
@@ -430,7 +580,6 @@ func _build_school_cycle_stand(mat_cream: StandardMaterial3D, mat_terracotta: St
 	stand_sign.rotation_degrees = Vector3(0.0, 90.0, 0.0)
 	shed.add_child(stand_sign)
 
-	# Warm overhead light on cycle shed
 	var shed_light = OmniLight3D.new()
 	shed_light.light_color = Color(1.0, 0.85, 0.55)
 	shed_light.light_energy = 2.6
@@ -438,7 +587,6 @@ func _build_school_cycle_stand(mat_cream: StandardMaterial3D, mat_terracotta: St
 	shed_light.position = Vector3(0.0, 2.25, 0.0)
 	shed.add_child(shed_light)
 
-	# 3 Parked Bicycles inside the Cycle Stand!
 	var bike_cols = [
 		Color(0.15, 0.72, 0.60), # Player's teal cycle
 		Color(0.88, 0.18, 0.18), # Sahil's red cycle
@@ -451,7 +599,48 @@ func _build_school_cycle_stand(mat_cream: StandardMaterial3D, mat_terracotta: St
 		bike.rotation_degrees = Vector3(0.0, 82.0, 0.0)
 		shed.add_child(bike)
 
-	solid_boxes.append(Rect2(-8.2, 30.2, 4.8, 6.6))
+	solid_boxes.append(Rect2(-8.6, 28.2, 4.8, 6.6))
+
+func _build_indian_house(pos: Vector3, wall_col: Color, face_right: bool) -> void:
+	var h = Node3D.new()
+	h.position = pos
+	add_child(h)
+
+	var face_dir: float = 1.0 if face_right else -1.0
+	var body = CSGBox3D.new()
+	body.size = Vector3(6.4, 5.8, 7.6)
+	body.position = Vector3(0.0, 2.9, 0.0)
+	body.material = _create_noise_pbr_mat(wall_col, 0.09, 1.8, 0.85)
+	h.add_child(body)
+
+	# Roof parapet + black Sintex water tank
+	var parapet = CSGBox3D.new()
+	parapet.size = Vector3(6.6, 0.55, 7.8)
+	parapet.position = Vector3(0.0, 6.05, 0.0)
+	parapet.material = _create_mat(wall_col.darkened(0.22), 0.85)
+	h.add_child(parapet)
+
+	var tank = CSGCylinder3D.new()
+	tank.radius = 0.55
+	tank.height = 1.15
+	tank.position = Vector3(-face_dir * 1.2, 6.75, -1.2)
+	tank.material = _create_mat(Color(0.08, 0.08, 0.10), 0.5)
+	h.add_child(tank)
+
+	# Balcony & warm windows
+	var balc = CSGBox3D.new()
+	balc.size = Vector3(1.1, 0.16, 4.2)
+	balc.position = Vector3(face_dir * 3.6, 3.2, 0.0)
+	balc.material = _create_mat(Color(0.32, 0.32, 0.35), 0.7)
+	h.add_child(balc)
+
+	var mat_win = _create_mat(Color(1.0, 0.85, 0.45), 0.2, 0.0, Color(1.0, 0.80, 0.40), 1.4)
+	for wy in [1.8, 4.3]:
+		var w = CSGBox3D.new()
+		w.size = Vector3(0.08, 1.1, 1.5)
+		w.position = Vector3(face_dir * 3.22, wy, 1.2)
+		w.material = mat_win
+		h.add_child(w)
 
 func _build_parked_bicycle(frame_col: Color) -> Node3D:
 	var b = Node3D.new()
@@ -496,87 +685,174 @@ func _build_parked_bicycle(frame_col: Color) -> Node3D:
 	b.add_child(seat)
 	return b
 
-func _build_bazaar_road() -> void:
-	var shops = [
-		{"x": -10.2, "z": 14.0, "col": Color(0.84, 0.68, 0.48), "sign": "☕ शर्मा चाय & नाश्ता", "aw": Color(0.75, 0.22, 0.16)},
-		{"x": 10.2, "z": 12.0, "col": Color(0.62, 0.78, 0.72), "sign": "📚 वर्मा बुक डिपो", "aw": Color(0.16, 0.42, 0.68)},
-		{"x": -10.2, "z": 0.0, "col": Color(0.88, 0.76, 0.68), "sign": "🛒 गुप्ता जनरल स्टोर", "aw": Color(0.22, 0.58, 0.30)},
-		{"x": 10.2, "z": -3.0, "col": Color(0.78, 0.64, 0.78), "sign": "💊 बालाजी मेडिकल", "aw": Color(0.72, 0.28, 0.22)}
-	]
-
+func _build_long_town_route() -> void:
 	var mat_shutter = _create_mat(Color(0.32, 0.36, 0.42), 0.45, 0.7)
 	var mat_pole = _create_mat(Color(0.18, 0.18, 0.22), 0.5, 0.7)
 	var mat_bulb = _create_mat(Color(1.0, 0.90, 0.60), 0.1, 0.0, Color(1.0, 0.85, 0.45), 4.0)
 
-	for s in shops:
+	# Segment 1: Eastbound Bazaar & Residential Houses (X = 18..70, along Z = 21.0 and Z = 41.0)
+	var east_shops = [
+		{"x": 20.0, "z": 21.2, "col": Color(0.84, 0.68, 0.48), "sign": "☕ शर्मा चाय & नाश्ता", "aw": Color(0.75, 0.22, 0.16)},
+		{"x": 22.0, "z": 40.8, "col": Color(0.64, 0.78, 0.72), "sign": "📚 वर्मा बुक डिपो", "aw": Color(0.16, 0.42, 0.68)},
+		{"x": 36.0, "z": 21.2, "col": Color(0.88, 0.76, 0.68), "sign": "🛒 गुप्ता किराना स्टोर", "aw": Color(0.22, 0.58, 0.30)},
+		{"x": 38.0, "z": 40.8, "col": Color(0.78, 0.64, 0.78), "sign": "💊 बालाजी मेडिकल", "aw": Color(0.72, 0.28, 0.22)},
+		{"x": 52.0, "z": 21.2, "col": Color(0.74, 0.82, 0.88), "sign": "📱 श्रीजी मोबाइल", "aw": Color(0.20, 0.45, 0.72)},
+		{"x": 54.0, "z": 40.8, "col": Color(0.90, 0.78, 0.56), "sign": "🍲 आनंद भोजनालय", "aw": Color(0.80, 0.42, 0.14)}
+	]
+
+	for s in east_shops:
 		var sx: float = s["x"]
 		var sz: float = s["z"]
-		var face_sign: float = 1.0 if sx < 0.0 else -1.0
+		var face_z: float = 1.0 if sz < 31.0 else -1.0
 
 		var bldg = CSGBox3D.new()
-		bldg.size = Vector3(6.0, 5.2, 8.2)
-		bldg.position = Vector3(sx, 2.6, sz)
+		bldg.size = Vector3(8.5, 5.4, 6.2)
+		bldg.position = Vector3(sx, 2.7, sz)
 		bldg.material = _create_noise_pbr_mat(s["col"], 0.09, 1.8, 0.85)
 		add_child(bldg)
 
 		var shutter = CSGBox3D.new()
-		shutter.size = Vector3(0.12, 2.4, 3.8)
-		shutter.position = Vector3(sx + face_sign * 3.05, 1.2, sz)
+		shutter.size = Vector3(4.0, 2.4, 0.12)
+		shutter.position = Vector3(sx, 1.2, sz + face_z * 3.12)
 		shutter.material = mat_shutter
 		add_child(shutter)
 
 		var awning = CSGBox3D.new()
-		awning.size = Vector3(1.5, 0.12, 4.4)
-		awning.position = Vector3(sx + face_sign * 3.65, 2.75, sz)
-		awning.rotation_degrees = Vector3(0.0, 0.0, -15.0 * face_sign)
+		awning.size = Vector3(4.6, 0.12, 1.5)
+		awning.position = Vector3(sx, 2.75, sz + face_z * 3.75)
+		awning.rotation_degrees = Vector3(15.0 * face_z, 0.0, 0.0)
 		awning.material = _create_mat(s["aw"], 0.75)
 		add_child(awning)
 
 		var lbl = Label3D.new()
 		lbl.text = s["sign"]
-		lbl.font_size = 24
+		lbl.font_size = 22
 		lbl.modulate = Color(1.0, 0.94, 0.65)
 		lbl.outline_size = 5
-		lbl.position = Vector3(sx + face_sign * 3.12, 3.45, sz)
-		lbl.rotation_degrees = Vector3(0.0, 90.0 if sx < 0.0 else -90.0, 0.0)
+		lbl.position = Vector3(sx, 3.45, sz + face_z * 3.20)
+		lbl.rotation_degrees = Vector3(0.0, 0.0 if face_z > 0.0 else 180.0, 0.0)
 		add_child(lbl)
 
-	# Glowing Streetlamps along the road
-	for lz in [18.0, 5.0, -8.0]:
-		for lx in [-5.8, 5.8]:
-			var pole = CSGCylinder3D.new()
-			pole.radius = 0.07
-			pole.height = 4.8
-			pole.position = Vector3(lx, 2.4, lz)
-			pole.material = mat_pole
-			add_child(pole)
+	# Streetlamps along Eastbound Road
+	for lx in [22.0, 42.0, 62.0, 78.0]:
+		var pole = CSGCylinder3D.new()
+		pole.radius = 0.07
+		pole.height = 4.8
+		pole.position = Vector3(lx, 2.4, 25.4)
+		pole.material = mat_pole
+		add_child(pole)
 
-			var lamp = CSGSphere3D.new()
-			lamp.radius = 0.18
-			lamp.position = Vector3(lx + (0.45 if lx < 0.0 else -0.45), 4.75, lz)
-			lamp.material = mat_bulb
-			add_child(lamp)
+		var lamp = CSGSphere3D.new()
+		lamp.radius = 0.18
+		lamp.position = Vector3(lx, 4.75, 25.9)
+		lamp.material = mat_bulb
+		add_child(lamp)
 
-			if lx < 0.0:
-				var omni = OmniLight3D.new()
-				omni.light_color = Color(1.0, 0.82, 0.50)
-				omni.light_energy = 2.2
-				omni.omni_range = 13.0
-				omni.position = lamp.position
-				add_child(omni)
+		var omni = OmniLight3D.new()
+		omni.light_color = Color(1.0, 0.82, 0.50)
+		omni.light_energy = 2.0
+		omni.omni_range = 15.0
+		omni.position = lamp.position
+		add_child(omni)
 
-func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: StandardMaterial3D, mat_tin: StandardMaterial3D, mat_concrete: StandardMaterial3D) -> void:
-	# 1. Illuminated Bus Stand Entrance Archway at Z = -16.5
-	for px in [-6.8, 6.8]:
+	# Chowk Directional Signboard at X = 83.0, Z = 31.0 (Turn Left / North!)
+	var chowk_pole = CSGCylinder3D.new()
+	chowk_pole.radius = 0.08
+	chowk_pole.height = 4.2
+	chowk_pole.position = Vector3(84.2, 2.1, 31.0)
+	chowk_pole.material = mat_pole
+	add_child(chowk_pole)
+
+	var chowk_board = CSGBox3D.new()
+	chowk_board.size = Vector3(0.16, 1.1, 4.4)
+	chowk_board.position = Vector3(84.0, 3.6, 31.0)
+	chowk_board.material = _create_mat(Color(0.08, 0.32, 0.20), 0.5)
+	add_child(chowk_board)
+
+	var chowk_lbl = Label3D.new()
+	chowk_lbl.text = "⬅ बाएँ मुड़ें: पानसेमल बस स्टैंड (55M)"
+	chowk_lbl.font_size = 24
+	chowk_lbl.modulate = Color(1.0, 0.92, 0.30)
+	chowk_lbl.outline_size = 5
+	chowk_lbl.position = Vector3(83.85, 3.6, 31.0)
+	chowk_lbl.rotation_degrees = Vector3(0.0, -90.0, 0.0)
+	add_child(chowk_lbl)
+
+	# Segment 2: Northbound Highway Shops & Houses (X = 68 & 88, Z = 16 down to -18)
+	var north_shops = [
+		{"x": 68.0, "z": 14.0, "col": Color(0.80, 0.72, 0.62), "sign": "🔧 राजू ऑटो रिपेयर", "aw": Color(0.24, 0.42, 0.65)},
+		{"x": 88.2, "z": 10.0, "col": Color(0.86, 0.74, 0.58), "sign": "🥤 बालाजी जूस सेंटर", "aw": Color(0.82, 0.32, 0.16)},
+		{"x": 68.0, "z": -2.0, "col": Color(0.72, 0.80, 0.74), "sign": "🏨 अपना ढाबा & स्नैक्स", "aw": Color(0.22, 0.55, 0.28)},
+		{"x": 88.2, "z": -8.0, "col": Color(0.82, 0.68, 0.74), "sign": "🧳 यात्री विश्राम गृह", "aw": Color(0.58, 0.25, 0.42)}
+	]
+
+	for s in north_shops:
+		var sx: float = s["x"]
+		var sz: float = s["z"]
+		var face_x: float = 1.0 if sx < CHOWK_X else -1.0
+
+		var bldg = CSGBox3D.new()
+		bldg.size = Vector3(6.2, 5.4, 8.6)
+		bldg.position = Vector3(sx, 2.7, sz)
+		bldg.material = _create_noise_pbr_mat(s["col"], 0.09, 1.8, 0.85)
+		add_child(bldg)
+
+		var shutter = CSGBox3D.new()
+		shutter.size = Vector3(0.12, 2.4, 4.0)
+		shutter.position = Vector3(sx + face_x * 3.12, 1.2, sz)
+		shutter.material = mat_shutter
+		add_child(shutter)
+
+		var awning = CSGBox3D.new()
+		awning.size = Vector3(1.5, 0.12, 4.6)
+		awning.position = Vector3(sx + face_x * 3.75, 2.75, sz)
+		awning.rotation_degrees = Vector3(0.0, 0.0, -15.0 * face_x)
+		awning.material = _create_mat(s["aw"], 0.75)
+		add_child(awning)
+
+		var lbl = Label3D.new()
+		lbl.text = s["sign"]
+		lbl.font_size = 22
+		lbl.modulate = Color(1.0, 0.94, 0.65)
+		lbl.outline_size = 5
+		lbl.position = Vector3(sx + face_x * 3.20, 3.45, sz)
+		lbl.rotation_degrees = Vector3(0.0, 90.0 if face_x > 0.0 else -90.0, 0.0)
+		add_child(lbl)
+
+	# Streetlamps along Northbound Highway
+	for lz in [16.0, 0.0, -16.0]:
+		var pole = CSGCylinder3D.new()
+		pole.radius = 0.07
+		pole.height = 4.8
+		pole.position = Vector3(72.2, 2.4, lz)
+		pole.material = mat_pole
+		add_child(pole)
+
+		var lamp = CSGSphere3D.new()
+		lamp.radius = 0.18
+		lamp.position = Vector3(72.7, 4.75, lz)
+		lamp.material = mat_bulb
+		add_child(lamp)
+
+		var omni = OmniLight3D.new()
+		omni.light_color = Color(1.0, 0.82, 0.50)
+		omni.light_energy = 2.0
+		omni.omni_range = 15.0
+		omni.position = lamp.position
+		add_child(omni)
+
+func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: StandardMaterial3D, mat_tin: StandardMaterial3D) -> void:
+	# 1. Illuminated Bus Stand Entrance Archway at (X = 78.0, Z = -26.5)
+	for px in [CHOWK_X - 6.8, CHOWK_X + 6.8]:
 		var p = CSGBox3D.new()
 		p.size = Vector3(0.8, 4.8, 0.8)
-		p.position = Vector3(px, 2.4, -16.5)
+		p.position = Vector3(px, 2.4, -26.5)
 		p.material = mat_iron
 		add_child(p)
 
 	var arch_top = CSGBox3D.new()
 	arch_top.size = Vector3(14.6, 1.1, 0.7)
-	arch_top.position = Vector3(0.0, 4.9, -16.5)
+	arch_top.position = Vector3(CHOWK_X, 4.9, -26.5)
 	arch_top.material = _create_mat(Color(0.10, 0.22, 0.42), 0.5)
 	add_child(arch_top)
 
@@ -585,31 +861,31 @@ func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: Standard
 	arch_lbl.font_size = 32
 	arch_lbl.modulate = Color(1.0, 0.90, 0.28)
 	arch_lbl.outline_size = 6
-	arch_lbl.position = Vector3(0.0, 4.9, -16.10)
+	arch_lbl.position = Vector3(CHOWK_X, 4.9, -26.10)
 	add_child(arch_lbl)
 
 	stand_beacon = _create_beacon(Color(0.3, 0.9, 1.0, 0.22))
-	stand_beacon.position = Vector3(0.0, 3.0, -18.5)
+	stand_beacon.position = Vector3(CHOWK_X, 3.0, -28.5)
 	add_child(stand_beacon)
 
-	# 2. Passenger Terminal Canopy & Ticket Counter (Z = -44.0)
+	# 2. Passenger Terminal Canopy & Ticket Counter (Z = -54.0)
 	var canopy = CSGBox3D.new()
 	canopy.size = Vector3(34.0, 0.22, 6.8)
-	canopy.position = Vector3(0.0, 3.8, -43.5)
+	canopy.position = Vector3(CHOWK_X, 3.8, -53.5)
 	canopy.material = mat_tin
 	add_child(canopy)
 
-	for cx in [-15.0, -5.0, 5.0, 15.0]:
+	for cx in [CHOWK_X - 15.0, CHOWK_X - 5.0, CHOWK_X + 5.0, CHOWK_X + 15.0]:
 		var col = CSGCylinder3D.new()
 		col.radius = 0.14
 		col.height = 3.8
-		col.position = Vector3(cx, 1.9, -41.0)
+		col.position = Vector3(cx, 1.9, -51.0)
 		col.material = mat_iron
 		add_child(col)
 
 	var counter = CSGBox3D.new()
 	counter.size = Vector3(7.2, 3.4, 2.8)
-	counter.position = Vector3(-9.5, 1.7, -44.5)
+	counter.position = Vector3(CHOWK_X - 9.5, 1.7, -54.5)
 	counter.material = mat_cream
 	add_child(counter)
 
@@ -617,50 +893,46 @@ func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: Standard
 	counter_lbl.text = "🎫 टिकट घर (TICKET COUNTER)"
 	counter_lbl.font_size = 24
 	counter_lbl.modulate = Color(1.0, 0.85, 0.25)
-	counter_lbl.position = Vector3(-9.5, 2.9, -43.0)
+	counter_lbl.position = Vector3(CHOWK_X - 9.5, 2.9, -53.0)
 	add_child(counter_lbl)
 
 	# Warm Bus Stand Floodlights
-	for fx in [-11.0, 0.0, 11.0]:
+	for fx in [CHOWK_X - 11.0, CHOWK_X, CHOWK_X + 11.0]:
 		var fl = OmniLight3D.new()
 		fl.light_color = Color(1.0, 0.88, 0.65)
 		fl.light_energy = 2.6
-		fl.omni_range = 17.0
-		fl.position = Vector3(fx, 4.4, -29.0)
+		fl.omni_range = 18.0
+		fl.position = Vector3(fx, 4.4, -39.0)
 		add_child(fl)
 
 	# 3. THREE PARKED 3D BUSES IN BAYS!
-	# Bay 1: Indore Express (Left)
 	_build_3d_bus(
 		"indore",
-		Vector3(-11.5, 0.0, -30.5),
+		Vector3(66.5, 0.0, -40.5),
 		Color(0.92, 0.45, 0.12),
 		Color(0.96, 0.94, 0.86),
 		"🚌 इंदौर एक्सप्रेस (INDORE)"
 	)
-	# Bay 2: Ujjain Travels (Center-Left)
 	_build_3d_bus(
 		"ujjain",
-		Vector3(-2.5, 0.0, -34.0),
+		Vector3(75.5, 0.0, -44.0),
 		Color(0.14, 0.36, 0.72),
 		Color(0.92, 0.95, 0.98),
 		"🚌 उज्जैन महाकाल (UJJAIN)"
 	)
-	# Bay 3: BHANGARH / ALWAR EXPRESS (Right — Target Bus!)
 	_build_3d_bus(
 		"bhangarh",
-		Vector3(7.6, 0.0, -31.5),
+		Vector3(86.0, 0.0, -41.5),
 		Color(0.76, 0.14, 0.14),
 		Color(0.98, 0.88, 0.62),
 		"🚌 भानगढ़ / अलवर एक्सप्रेस"
 	)
 
 	bus_beacon = _create_beacon(Color(1.0, 0.85, 0.2, 0.22))
-	bus_beacon.position = Vector3(4.5, 3.0, -31.5)
+	bus_beacon.position = Vector3(82.8, 3.0, -41.5)
 	bus_beacon.visible = false
 	add_child(bus_beacon)
 
-	# 4. SMART DIGITAL CASH LOCKER KIOSK (Right beside Bhangarh Bus!)
 	_build_smart_cash_locker()
 
 func _build_3d_bus(bus_id: String, pos: Vector3, body_col: Color, stripe_col: Color, board_text: String) -> void:
@@ -676,28 +948,24 @@ func _build_3d_bus(bus_id: String, pos: Vector3, body_col: Color, stripe_col: Co
 	var mat_hl = _create_mat(Color(1.0, 0.95, 0.75), 0.1, 0.0, Color(1.0, 0.92, 0.65), 4.0)
 	var mat_metal = _create_mat(Color(0.25, 0.27, 0.30), 0.4, 0.7)
 
-	# Main Bus Hull (Length 8.4m along Z, Width 2.6m along X, Height 2.8m)
 	var hull = CSGBox3D.new()
 	hull.size = Vector3(2.6, 2.55, 8.4)
 	hull.position = Vector3(0.0, 1.72, 0.0)
 	hull.material = mat_body
 	bus.add_child(hull)
 
-	# Cream/White Center Band
 	var band = CSGBox3D.new()
 	band.size = Vector3(2.66, 0.65, 8.44)
 	band.position = Vector3(0.0, 1.45, 0.0)
 	band.material = mat_stripe
 	bus.add_child(band)
 
-	# Front Windshield (+Z facing toward entrance platform)
 	var wind = CSGBox3D.new()
 	wind.size = Vector3(2.25, 1.05, 0.08)
 	wind.position = Vector3(0.0, 2.18, 4.21)
 	wind.material = mat_glass
 	bus.add_child(wind)
 
-	# Side Windows (both sides)
 	for wx in [-1.32, 1.32]:
 		var side_win = CSGBox3D.new()
 		side_win.size = Vector3(0.06, 0.82, 6.4)
@@ -705,14 +973,12 @@ func _build_3d_bus(bus_id: String, pos: Vector3, body_col: Color, stripe_col: Co
 		side_win.material = mat_glass
 		bus.add_child(side_win)
 
-	# Roof Luggage Carrier
 	var rack = CSGBox3D.new()
 	rack.size = Vector3(2.2, 0.14, 6.8)
 	rack.position = Vector3(0.0, 3.06, -0.2)
 	rack.material = mat_metal
 	bus.add_child(rack)
 
-	# Tires
 	for tx in [-1.18, 1.18]:
 		for tz in [-2.6, 2.6]:
 			var wheel = CSGCylinder3D.new()
@@ -723,7 +989,6 @@ func _build_3d_bus(bus_id: String, pos: Vector3, body_col: Color, stripe_col: Co
 			wheel.material = mat_tire
 			bus.add_child(wheel)
 
-	# Headlights (+Z front)
 	for hx in [-0.88, 0.88]:
 		var hl = CSGSphere3D.new()
 		hl.radius = 0.15
@@ -731,7 +996,6 @@ func _build_3d_bus(bus_id: String, pos: Vector3, body_col: Color, stripe_col: Co
 		hl.material = mat_hl
 		bus.add_child(hl)
 
-	# Destination Board on Front & Left Boarding Side
 	var front_board = CSGBox3D.new()
 	front_board.size = Vector3(1.9, 0.36, 0.08)
 	front_board.position = Vector3(0.0, 2.86, 4.22)
@@ -753,7 +1017,6 @@ func _build_3d_bus(bus_id: String, pos: Vector3, body_col: Color, stripe_col: Co
 	side_lbl.rotation_degrees = Vector3(0.0, -90.0, 0.0)
 	bus.add_child(side_lbl)
 
-	# Register collision and interact target (interact spot slightly in front-left of bus)
 	solid_boxes.append(Rect2(pos.x - 1.45, pos.z - 4.35, 2.9, 8.7))
 	bus_targets.append({
 		"id": bus_id,
@@ -769,15 +1032,15 @@ func _build_smart_cash_locker() -> void:
 	add_child(kiosk)
 
 	var body = CSGBox3D.new()
-	body.size = Vector3(1.1, 2.1, 0.85)
-	body.position = Vector3(0.0, 1.05, 0.0)
-	body.material = _create_mat(Color(0.10, 0.14, 0.22), 0.35, 0.65)
+	body.size = Vector3(1.15, 2.15, 0.85)
+	body.position = Vector3(0.0, 1.07, 0.0)
+	body.material = _create_mat(Color(0.09, 0.13, 0.22), 0.32, 0.7)
 	kiosk.add_child(body)
 
 	var screen = CSGBox3D.new()
-	screen.size = Vector3(0.75, 0.55, 0.06)
+	screen.size = Vector3(0.78, 0.58, 0.06)
 	screen.position = Vector3(0.0, 1.45, 0.44)
-	screen.material = _create_mat(Color(0.10, 0.85, 0.55), 0.1, 0.0, Color(0.15, 0.95, 0.55), 2.5)
+	screen.material = _create_mat(Color(0.10, 0.90, 0.62), 0.1, 0.0, Color(0.15, 0.98, 0.60), 2.8)
 	kiosk.add_child(screen)
 
 	var lbl = Label3D.new()
@@ -785,13 +1048,13 @@ func _build_smart_cash_locker() -> void:
 	lbl.font_size = 18
 	lbl.modulate = Color(0.45, 1.0, 0.65)
 	lbl.outline_size = 4
-	lbl.position = Vector3(0.0, 2.45, 0.2)
+	lbl.position = Vector3(0.0, 2.48, 0.2)
 	kiosk.add_child(lbl)
 
 	var glow = OmniLight3D.new()
 	glow.light_color = Color(0.25, 1.0, 0.55)
-	glow.light_energy = 1.8
-	glow.omni_range = 6.5
+	glow.light_energy = 2.0
+	glow.omni_range = 7.0
 	glow.position = Vector3(0.0, 1.6, 0.8)
 	kiosk.add_child(glow)
 
@@ -800,7 +1063,7 @@ func _build_smart_cash_locker() -> void:
 	locker_beacon.visible = false
 	add_child(locker_beacon)
 
-	solid_boxes.append(Rect2(locker_pos.x - 0.65, locker_pos.z - 0.55, 1.3, 1.1))
+	solid_boxes.append(Rect2(locker_pos.x - 0.68, locker_pos.z - 0.55, 1.36, 1.1))
 
 func _create_beacon(col: Color) -> CSGCylinder3D:
 	var b = CSGCylinder3D.new()
@@ -819,10 +1082,10 @@ func _create_beacon(col: Color) -> CSGCylinder3D:
 # 4. CHARACTER MODELS (MATCHING REAL-PHOTO OUTFITS + BACKPACKS)
 # ==============================================================
 func _build_characters() -> void:
-	# Player Root + Camera Pivot
 	player_root = Node3D.new()
 	player_root.name = "PlayerRoot"
 	player_root.position = player_pos
+	player_root.rotation.y = player_yaw
 	add_child(player_root)
 
 	cam_pivot = Node3D.new()
@@ -836,18 +1099,17 @@ func _build_characters() -> void:
 	cam_pivot.add_child(cam)
 
 	player_visual = _build_friend_model("player")
-	player_visual.rotation.y = PI # Facing -Z (forward)
+	player_visual.rotation.y = PI
 	player_root.add_child(player_visual)
 
-	# Companions: Sahil & Aashutosh
 	sahil_node = _build_friend_model("sahil")
-	sahil_node.position = Vector3(-1.35, 0.0, 32.0)
-	sahil_node.rotation.y = PI
+	sahil_node.position = Vector3(-0.6, 0.0, 30.0)
+	sahil_node.rotation.y = PI * 0.5
 	add_child(sahil_node)
 
 	aashu_node = _build_friend_model("aashu")
-	aashu_node.position = Vector3(1.35, 0.0, 32.0)
-	aashu_node.rotation.y = PI
+	aashu_node.position = Vector3(-0.6, 0.0, 33.0)
+	aashu_node.rotation.y = PI * 0.5
 	add_child(aashu_node)
 
 func _build_friend_model(who: String) -> Node3D:
@@ -870,16 +1132,16 @@ func _build_friend_model(who: String) -> Node3D:
 			mat_shirt.albedo_texture = tex_sahil_shirt
 			mat_shirt.uv1_scale = Vector3(2.5, 2.5, 2.5)
 		mat_shirt.roughness = 0.65
-		mat_pants = _create_mat(Color(0.40, 0.44, 0.48), 0.82) # Faded grey denim
+		mat_pants = _create_mat(Color(0.40, 0.44, 0.48), 0.82)
 		mat_hair = _create_mat(Color(0.10, 0.09, 0.08), 0.85)
 		bag_col = Color(0.45, 0.16, 0.16)
 	elif who == "aashu":
-		mat_shirt = _create_mat(Color(0.46, 0.36, 0.24), 0.70) # Olive-brown shirt
-		mat_pants = _create_mat(Color(0.18, 0.24, 0.35), 0.82) # Indigo jeans
-		mat_hair = _create_mat(Color(0.14, 0.11, 0.09), 0.85) # Espresso wavy hair
+		mat_shirt = _create_mat(Color(0.46, 0.36, 0.24), 0.70)
+		mat_pants = _create_mat(Color(0.18, 0.24, 0.35), 0.82)
+		mat_hair = _create_mat(Color(0.14, 0.11, 0.09), 0.85)
 		bag_col = Color(0.16, 0.38, 0.25)
 	else:
-		mat_shirt = _create_mat(Color(0.16, 0.42, 0.48), 0.70) # Player teal jacket
+		mat_shirt = _create_mat(Color(0.16, 0.42, 0.48), 0.70)
 		mat_pants = _create_mat(Color(0.15, 0.16, 0.20), 0.82)
 		mat_hair = _create_mat(Color(0.10, 0.09, 0.08), 0.85)
 		bag_col = Color(0.15, 0.28, 0.58)
@@ -888,7 +1150,6 @@ func _build_friend_model(who: String) -> Node3D:
 	body.name = "Body"
 	root.add_child(body)
 
-	# Head + stylized 3D face
 	var head = CSGBox3D.new()
 	head.size = Vector3(0.28, 0.30, 0.28)
 	head.position = Vector3(0.0, 1.56, 0.0)
@@ -934,7 +1195,6 @@ func _build_friend_model(who: String) -> Node3D:
 		hair_sweep.material = mat_hair
 		hair.add_child(hair_sweep)
 
-	# Torso + Heavy Backpack
 	var torso = CSGBox3D.new()
 	torso.size = Vector3(0.46, 0.60, 0.26)
 	torso.position = Vector3(0.0, 1.12, 0.0)
@@ -955,7 +1215,6 @@ func _build_friend_model(who: String) -> Node3D:
 	backpack.material = _create_mat(bag_col, 0.78)
 	body.add_child(backpack)
 
-	# Arms
 	var arm_l_pivot = Node3D.new()
 	arm_l_pivot.name = "ArmL_Pivot"
 	arm_l_pivot.position = Vector3(-0.30, 1.36, 0.0)
@@ -989,7 +1248,6 @@ func _build_friend_model(who: String) -> Node3D:
 		kara.material = _create_mat(Color(0.85, 0.88, 0.92), 0.25, 0.85)
 		arm_r_pivot.add_child(kara)
 
-	# Legs
 	var leg_l_pivot = Node3D.new()
 	leg_l_pivot.name = "LegL_Pivot"
 	leg_l_pivot.position = Vector3(-0.13, 0.82, 0.0)
@@ -1047,13 +1305,13 @@ func _animate_limbs(model: Node3D, t: float, moving: bool) -> void:
 # ==============================================================
 # 5. GAMEPLAY HUD & DIALOGUE UI
 # ==============================================================
-func _make_panel_style(bg: Color, border: Color, radius: int = 12) -> StyleBoxFlat:
+func _make_panel_style(bg: Color, border: Color, radius: int = 12, border_w: int = 2) -> StyleBoxFlat:
 	var s = StyleBoxFlat.new()
 	s.bg_color = bg
-	s.border_width_left = 2
-	s.border_width_top = 2
-	s.border_width_right = 2
-	s.border_width_bottom = 2
+	s.border_width_left = border_w
+	s.border_width_top = border_w
+	s.border_width_right = border_w
+	s.border_width_bottom = border_w
 	s.border_color = border
 	s.corner_radius_top_left = radius
 	s.corner_radius_top_right = radius
@@ -1071,7 +1329,6 @@ func _build_ui() -> void:
 	ui_root.layer = 110
 	add_child(ui_root)
 
-	# Vignette
 	var vig_tex = load("res://textures/vignette.png")
 	if vig_tex:
 		var vig = TextureRect.new()
@@ -1083,7 +1340,6 @@ func _build_ui() -> void:
 		vig.modulate = Color(1.0, 1.0, 1.0, 0.55)
 		ui_root.add_child(vig)
 
-	# Top-Left Mission Banner (leaves Top-Center free for Money HUD and Top-Right free for Checkpoints!)
 	mission_banner = PanelContainer.new()
 	mission_banner.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	mission_banner.offset_left = 16
@@ -1110,7 +1366,6 @@ func _build_ui() -> void:
 	dist_label.add_theme_color_override("font_color", Color(0.4, 1.0, 0.65))
 	b_hbox.add_child(dist_label)
 
-	# View Toggle & Quick Skip Walk below mission banner on Top-Left
 	var left_tools = HBoxContainer.new()
 	left_tools.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	left_tools.offset_left = 16
@@ -1137,7 +1392,6 @@ func _build_ui() -> void:
 	skip_walk_btn.pressed.connect(_on_skip_walk_pressed)
 	left_tools.add_child(skip_walk_btn)
 
-	# Clickable Center-Bottom Action Prompt Button (Works for both Tap & [E] Key!)
 	interact_btn = Button.new()
 	interact_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	interact_btn.offset_left = -220
@@ -1159,7 +1413,6 @@ func _build_ui() -> void:
 	interact_label.add_theme_color_override("font_color", Color(0.95, 1.0, 0.90))
 	interact_btn.add_child(interact_label)
 
-	# Toast Notification (above subtitle)
 	toast_panel = PanelContainer.new()
 	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	toast_panel.offset_left = -290
@@ -1179,7 +1432,6 @@ func _build_ui() -> void:
 	toast_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.78))
 	toast_panel.add_child(toast_label)
 
-	# Dialogue Subtitle Panel (with Avatar!)
 	subtitle_panel = PanelContainer.new()
 	subtitle_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	subtitle_panel.offset_left = 48
@@ -1228,7 +1480,6 @@ func _build_ui() -> void:
 	advance_tip.add_theme_color_override("font_color", Color(0.70, 0.80, 0.92))
 	sub_vbox.add_child(advance_tip)
 
-	# End Summary Card
 	end_card = PanelContainer.new()
 	end_card.set_anchors_preset(Control.PRESET_CENTER)
 	end_card.offset_left = -310
@@ -1252,7 +1503,7 @@ func _build_ui() -> void:
 	ec_vbox.add_child(ec_title)
 
 	var ec_desc = Label.new()
-	ec_desc.text = "स्कूल में साइकिलें पार्क कर, बैग उठाकर तीनों दोस्त बस स्टैंड पहुँचे!\nभानगढ़ की बस भी मिल गई और स्मार्ट पज़ल सॉल्व करके पूरे ₹3,000 भी मिल गए।\nअब भानगढ़ का असली सफ़र शुरू होने जा रहा है!"
+	ec_desc.text = "स्कूल साइड गेट से निकलकर तीनों दोस्त पानसेमल बस स्टैंड पहुँचे!\nभानगढ़ एक्सप्रेस बस भी मिल गई और स्मार्ट लॉकर पज़ल से पूरे ₹3,000 भी मिल गए।\nअब भानगढ़ का रोमांचक सफ़र शुरू होने जा रहा है!"
 	ec_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ec_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ec_desc.add_theme_font_size_override("font_size", 15)
@@ -1278,59 +1529,122 @@ func _build_ui() -> void:
 	ec_btns.add_child(next_btn)
 
 # ==============================================================
-# 6. 3-STAGE BRAIN PUZZLE MINI-GAME ("SMART CASH LOCKER ₹3,000")
+# 6. CYBER-VAULT THEME — 3-STAGE BRAIN PUZZLE MINI-GAME
 # ==============================================================
 func _build_puzzle_modal() -> void:
 	puzzle_overlay = ColorRect.new()
 	puzzle_overlay.name = "PuzzleOverlay"
 	puzzle_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	puzzle_overlay.color = Color(0.01, 0.02, 0.05, 0.88)
+	puzzle_overlay.color = Color(0.01, 0.02, 0.05, 0.90)
 	puzzle_overlay.visible = false
 	puzzle_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	ui_root.add_child(puzzle_overlay)
 
+	# Outer Metallic Vault Bezel
 	puzzle_panel = PanelContainer.new()
 	puzzle_panel.set_anchors_preset(Control.PRESET_CENTER)
-	puzzle_panel.offset_left = -430
-	puzzle_panel.offset_top = -300
-	puzzle_panel.offset_right = 430
-	puzzle_panel.offset_bottom = 300
-	puzzle_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.09, 0.15, 0.98), Color(1.0, 0.82, 0.25, 0.95), 18))
+	puzzle_panel.offset_left = -450
+	puzzle_panel.offset_top = -312
+	puzzle_panel.offset_right = 450
+	puzzle_panel.offset_bottom = 312
+	var vault_style = _make_panel_style(Color(0.04, 0.06, 0.11, 0.99), Color(0.25, 0.85, 1.0, 0.95), 22, 3)
+	vault_style.shadow_size = 24
+	vault_style.shadow_color = Color(0.10, 0.55, 0.95, 0.35)
+	vault_style.content_margin_left = 20
+	vault_style.content_margin_right = 20
+	vault_style.content_margin_top = 14
+	vault_style.content_margin_bottom = 14
+	puzzle_panel.add_theme_stylebox_override("panel", vault_style)
 	puzzle_overlay.add_child(puzzle_panel)
 
 	var main_vbox = VBoxContainer.new()
 	main_vbox.add_theme_constant_override("separation", 10)
 	puzzle_panel.add_child(main_vbox)
 
-	# Header Bar
+	# Top Cyber-Vault Header Banner
+	var hdr_panel = PanelContainer.new()
+	hdr_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.07, 0.11, 0.19, 1.0), Color(1.0, 0.80, 0.25, 0.85), 12, 2))
+	main_vbox.add_child(hdr_panel)
+
 	var hdr = HBoxContainer.new()
-	main_vbox.add_child(hdr)
+	hdr.add_theme_constant_override("separation", 12)
+	hdr_panel.add_child(hdr)
 
 	puzzle_stage_lbl = Label.new()
-	puzzle_stage_lbl.text = "🔐 SMART CASH LOCKER — LEVEL 1/3"
+	puzzle_stage_lbl.text = "🔐 SMART CASH LOCKER"
 	puzzle_stage_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	puzzle_stage_lbl.add_theme_font_size_override("font_size", 18)
-	puzzle_stage_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.30))
+	puzzle_stage_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.35))
 	hdr.add_child(puzzle_stage_lbl)
 
-	puzzle_cash_lbl = Label.new()
-	puzzle_cash_lbl.text = "VAULT: ₹0 / ₹3,000"
-	puzzle_cash_lbl.add_theme_font_size_override("font_size", 18)
-	puzzle_cash_lbl.add_theme_color_override("font_color", Color(0.35, 1.0, 0.55))
-	hdr.add_child(puzzle_cash_lbl)
+	var cash_pill = PanelContainer.new()
+	cash_pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.22, 0.12, 1.0), Color(0.35, 1.0, 0.55, 0.95), 10, 2))
+	hdr.add_child(cash_pill)
 
-	var sep = HSeparator.new()
-	main_vbox.add_child(sep)
+	puzzle_cash_lbl = Label.new()
+	puzzle_cash_lbl.text = "💰 VAULT: ₹0 / ₹3,000"
+	puzzle_cash_lbl.add_theme_font_size_override("font_size", 16)
+	puzzle_cash_lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.60))
+	cash_pill.add_child(puzzle_cash_lbl)
+
+	# 3-Stage Visual Stepper Progress Bar
+	var step_hb = HBoxContainer.new()
+	step_hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	step_hb.add_theme_constant_override("separation", 12)
+	main_vbox.add_child(step_hb)
+
+	puzzle_stepper_pills.clear()
+	puzzle_stepper_lbls.clear()
+	var step_names = ["1. 🔐 LOGIC CODE", "2. ⚡ POWER CIRCUIT", "3. 💵 ₹1,500 MATRIX"]
+	for i in range(3):
+		var sp = PanelContainer.new()
+		sp.custom_minimum_size = Vector2(240, 34)
+		sp.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.10, 0.16), Color(0.3, 0.4, 0.55), 10, 2))
+		step_hb.add_child(sp)
+		var sl = Label.new()
+		sl.text = step_names[i]
+		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		sl.add_theme_font_size_override("font_size", 13)
+		sp.add_child(sl)
+		puzzle_stepper_pills.append(sp)
+		puzzle_stepper_lbls.append(sl)
+
+	# Inner Dark Canvas Box for Puzzle Gameplay
+	var inner_frame = PanelContainer.new()
+	inner_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inner_frame.add_theme_stylebox_override("panel", _make_panel_style(Color(0.025, 0.04, 0.075, 0.96), Color(0.18, 0.34, 0.52, 0.8), 14, 2))
+	main_vbox.add_child(inner_frame)
 
 	puzzle_stage_container = Control.new()
+	puzzle_stage_container.set_anchors_preset(Control.PRESET_FULL_RECT)
 	puzzle_stage_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	main_vbox.add_child(puzzle_stage_container)
+	inner_frame.add_child(puzzle_stage_container)
 
 	puzzle_status_lbl = Label.new()
 	puzzle_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	puzzle_status_lbl.add_theme_font_size_override("font_size", 15)
-	puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.90, 1.0))
+	puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 	main_vbox.add_child(puzzle_status_lbl)
+
+func _update_stepper_ui(active_stage: int) -> void:
+	var base_names = ["1. 🔐 LOGIC CODE", "2. ⚡ POWER CIRCUIT", "3. 💵 ₹1,500 MATRIX"]
+	for i in range(3):
+		var step_num = i + 1
+		var pill = puzzle_stepper_pills[i]
+		var lbl = puzzle_stepper_lbls[i]
+		if step_num < active_stage:
+			lbl.text = "✓ " + base_names[i] + " (DONE)"
+			lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.60))
+			pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.24, 0.14), Color(0.30, 0.95, 0.55), 10, 2))
+		elif step_num == active_stage:
+			lbl.text = "▶ " + base_names[i]
+			lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.35))
+			pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.16, 0.20, 0.34), Color(1.0, 0.85, 0.25), 10, 2))
+		else:
+			lbl.text = "🔒 " + base_names[i]
+			lbl.add_theme_color_override("font_color", Color(0.55, 0.60, 0.70))
+			pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.07, 0.09, 0.14), Color(0.25, 0.30, 0.42), 10, 1))
 
 func _open_puzzle_minigame() -> void:
 	current_phase = Phase.PUZZLE_OPEN
@@ -1350,25 +1664,29 @@ func _load_puzzle_stage(stage: int) -> void:
 	puzzle_transitioning = false
 	puzzle_current_stage = stage
 	_clear_puzzle_container()
+	_update_stepper_ui(stage)
 
 	if stage == 1:
-		puzzle_stage_lbl.text = "🔐 LEVEL 1/3: LOGIC CODE CRACKER (दिमागी कोड पहेली)"
-		puzzle_cash_lbl.text = "VAULT: ₹0 / ₹3,000"
-		puzzle_status_lbl.text = "नीचे दिए गए 5 लॉजिक सुराग पढ़कर सही 3-अंकों का कोड सेट करें!"
+		puzzle_stage_lbl.text = "🔐 LEVEL 1/3: CYBER-VAULT CODE CRACKER"
+		puzzle_cash_lbl.text = "💰 VAULT: ₹0 / ₹3,000"
+		puzzle_status_lbl.text = "नीचे दिए गए 5 लॉजिक सुराग पढ़कर सही 3-अंकों का पासकोड सेट करें!"
+		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 		_build_stage1_code_puzzle()
 	elif stage == 2:
-		puzzle_stage_lbl.text = "⚡ LEVEL 2/3: POWER CIRCUIT CONNECT (पावर सर्किट जोड़ो)"
-		puzzle_cash_lbl.text = "VAULT: ₹1,000 / ₹3,000"
-		puzzle_status_lbl.text = "टाइल पर क्लिक करके घुमाएँ और ⚡ (Top-Left) से 💰 (Bottom-Right) तक करंट पहुंचाएँ!"
+		puzzle_stage_lbl.text = "⚡ LEVEL 2/3: PCB POWER CIRCUIT ROUTER"
+		puzzle_cash_lbl.text = "💰 VAULT: ₹1,000 / ₹3,000"
+		puzzle_status_lbl.text = "सर्किट टाइल्स पर क्लिक करके घुमाएँ और ⚡ (Source) से 💰 (Core) तक करंट जोड़ें!"
+		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 		_build_stage2_circuit_puzzle()
 	elif stage == 3:
-		puzzle_stage_lbl.text = "💵 LEVEL 3/3: ₹1,500 RUPEE MAGIC MATRIX (अंक गणित पहेली)"
-		puzzle_cash_lbl.text = "VAULT: ₹2,000 / ₹3,000"
-		puzzle_status_lbl.text = "हर लाइन (Row & Column) का जोड़ ₹1,500 होना चाहिए! नीचे से नोट चुनकर खाली डिब्बे में रखें।"
+		puzzle_stage_lbl.text = "💵 LEVEL 3/3: ₹1,500 RUPEE MAGIC VAULT"
+		puzzle_cash_lbl.text = "💰 VAULT: ₹2,000 / ₹3,000"
+		puzzle_status_lbl.text = "हर लाइन (Row & Column) का जोड़ ₹1,500 होना चाहिए! नीचे से नोट चुनकर खाली बॉक्स में रखें।"
+		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 		_build_stage3_magic_matrix()
 	else:
-		puzzle_stage_lbl.text = "🎉 SMART CASH VAULT UNLOCKED!"
-		puzzle_cash_lbl.text = "VAULT: ₹3,000 / ₹3,000"
+		puzzle_stage_lbl.text = "🔓 PANSEMAL SMART VAULT — ALL LOCKS BYPASSED!"
+		puzzle_cash_lbl.text = "💰 VAULT: ₹3,000 / ₹3,000"
 		puzzle_status_lbl.text = ""
 		_build_puzzle_victory()
 
@@ -1380,54 +1698,76 @@ func _build_stage1_code_puzzle() -> void:
 
 	var root_box = HBoxContainer.new()
 	root_box.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root_box.add_theme_constant_override("separation", 24)
+	root_box.add_theme_constant_override("separation", 20)
 	puzzle_stage_container.add_child(root_box)
 
-	# Left: 5 Clues Card
-	var clues_panel = PanelContainer.new()
-	clues_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	clues_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.11, 0.18, 0.95), Color(0.35, 0.65, 0.95, 0.7), 12))
-	root_box.add_child(clues_panel)
-
+	# Left: Styled Clue Cards
 	var clues_vb = VBoxContainer.new()
+	clues_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	clues_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	clues_vb.add_theme_constant_override("separation", 10)
-	clues_panel.add_child(clues_vb)
+	clues_vb.add_theme_constant_override("separation", 8)
+	root_box.add_child(clues_vb)
 
 	var clues_hdr = Label.new()
-	clues_hdr.text = "🔍 LOGIC CLUES (सही 3-अंकों का कोड ढूंढें)"
-	clues_hdr.add_theme_font_size_override("font_size", 16)
-	clues_hdr.add_theme_color_override("font_color", Color(0.45, 0.90, 1.0))
+	clues_hdr.text = "🔍 DECRYPTION CLUES (सही 3-अंकों का कोड ढूंढें)"
+	clues_hdr.add_theme_font_size_override("font_size", 15)
+	clues_hdr.add_theme_color_override("font_color", Color(0.35, 0.92, 1.0))
 	clues_vb.add_child(clues_hdr)
 
-	var clue_texts = [
-		"[ 6 - 8 - 2 ] ➔ 1 अंक सही है और सही जगह पर है",
-		"[ 6 - 1 - 4 ] ➔ 1 अंक सही है लेकिन गलत जगह पर है",
-		"[ 2 - 0 - 6 ] ➔ 2 अंक सही हैं लेकिन गलत जगह पर हैं",
-		"[ 7 - 3 - 8 ] ➔ कोई भी अंक सही नहीं है ❌",
-		"[ 7 - 8 - 0 ] ➔ 1 अंक सही है लेकिन गलत जगह पर है"
+	var clue_items = [
+		{"code": "6 - 8 - 2", "desc": "1 अंक सही और सही जगह पर", "col": Color(0.35, 1.0, 0.55), "bg": Color(0.06, 0.16, 0.11)},
+		{"code": "6 - 1 - 4", "desc": "1 अंक सही, पर गलत जगह पर", "col": Color(1.0, 0.85, 0.30), "bg": Color(0.16, 0.13, 0.06)},
+		{"code": "2 - 0 - 6", "desc": "2 अंक सही, पर गलत जगह पर", "col": Color(1.0, 0.85, 0.30), "bg": Color(0.16, 0.13, 0.06)},
+		{"code": "7 - 3 - 8", "desc": "कोई भी अंक सही नहीं है ❌", "col": Color(1.0, 0.45, 0.45), "bg": Color(0.18, 0.07, 0.08)},
+		{"code": "7 - 8 - 0", "desc": "1 अंक सही, पर गलत जगह पर", "col": Color(1.0, 0.85, 0.30), "bg": Color(0.16, 0.13, 0.06)}
 	]
-	for ct in clue_texts:
-		var lbl = Label.new()
-		lbl.text = ct
-		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		lbl.add_theme_font_size_override("font_size", 15)
-		lbl.add_theme_color_override("font_color", Color(0.95, 0.95, 0.90))
-		clues_vb.add_child(lbl)
+	for ci in clue_items:
+		var cp = PanelContainer.new()
+		cp.add_theme_stylebox_override("panel", _make_panel_style(ci["bg"], ci["col"], 10, 1))
+		clues_vb.add_child(cp)
+
+		var chb = HBoxContainer.new()
+		chb.add_theme_constant_override("separation", 12)
+		cp.add_child(chb)
+
+		var c_num = Label.new()
+		c_num.text = "[ %s ]" % ci["code"]
+		c_num.custom_minimum_size = Vector2(105, 0)
+		c_num.add_theme_font_size_override("font_size", 16)
+		c_num.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+		chb.add_child(c_num)
+
+		var c_desc = Label.new()
+		c_desc.text = "➔ " + ci["desc"]
+		c_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		c_desc.add_theme_font_size_override("font_size", 14)
+		c_desc.add_theme_color_override("font_color", ci["col"])
+		chb.add_child(c_desc)
 
 	code_hint_lbl = Label.new()
 	code_hint_lbl.text = ""
 	code_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	code_hint_lbl.add_theme_font_size_override("font_size", 13)
-	code_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	code_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))
 	clues_vb.add_child(code_hint_lbl)
 
-	# Right: 3 Digital Spinners + Verify Button
+	# Right: Brushed Steel LED Tumbler Lock
+	var tumbler_panel = PanelContainer.new()
+	tumbler_panel.custom_minimum_size = Vector2(315, 0)
+	tumbler_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.09, 0.15), Color(0.35, 0.72, 1.0, 0.8), 14, 2))
+	root_box.add_child(tumbler_panel)
+
 	var lock_vb = VBoxContainer.new()
 	lock_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	lock_vb.custom_minimum_size = Vector2(310, 0)
 	lock_vb.add_theme_constant_override("separation", 14)
-	root_box.add_child(lock_vb)
+	tumbler_panel.add_child(lock_vb)
+
+	var pad_title = Label.new()
+	pad_title.text = "🔒 PIN KEYPAD"
+	pad_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pad_title.add_theme_font_size_override("font_size", 15)
+	pad_title.add_theme_color_override("font_color", Color(0.75, 0.88, 1.0))
+	lock_vb.add_child(pad_title)
 
 	var spin_row = HBoxContainer.new()
 	spin_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1442,16 +1782,16 @@ func _build_stage1_code_puzzle() -> void:
 
 		var up_btn = Button.new()
 		up_btn.text = "▲"
-		up_btn.custom_minimum_size = Vector2(74, 46)
+		up_btn.custom_minimum_size = Vector2(76, 44)
 		up_btn.focus_mode = Control.FOCUS_NONE
 		up_btn.add_theme_font_size_override("font_size", 20)
-		up_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.14, 0.22, 0.36), Color(0.45, 0.75, 1.0), 8))
+		up_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.12, 0.22, 0.36), Color(0.45, 0.80, 1.0), 10))
 		up_btn.pressed.connect(_change_code_digit.bind(i, 1))
 		col_vb.add_child(up_btn)
 
 		var num_panel = PanelContainer.new()
-		num_panel.custom_minimum_size = Vector2(74, 78)
-		num_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.05, 0.09), Color(1.0, 0.85, 0.25), 10))
+		num_panel.custom_minimum_size = Vector2(76, 76)
+		num_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.04, 0.07), Color(1.0, 0.85, 0.25), 12, 2))
 		col_vb.add_child(num_panel)
 
 		var num_lbl = Label.new()
@@ -1459,34 +1799,34 @@ func _build_stage1_code_puzzle() -> void:
 		num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		num_lbl.add_theme_font_size_override("font_size", 36)
-		num_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.65))
+		num_lbl.add_theme_color_override("font_color", Color(0.35, 1.0, 0.62))
 		num_panel.add_child(num_lbl)
 		code_digit_labels.append(num_lbl)
 
 		var dn_btn = Button.new()
 		dn_btn.text = "▼"
-		dn_btn.custom_minimum_size = Vector2(74, 46)
+		dn_btn.custom_minimum_size = Vector2(76, 44)
 		dn_btn.focus_mode = Control.FOCUS_NONE
 		dn_btn.add_theme_font_size_override("font_size", 20)
-		dn_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.14, 0.22, 0.36), Color(0.45, 0.75, 1.0), 8))
+		dn_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.12, 0.22, 0.36), Color(0.45, 0.80, 1.0), 10))
 		dn_btn.pressed.connect(_change_code_digit.bind(i, -1))
 		col_vb.add_child(dn_btn)
 
 	var verify_btn = Button.new()
-	verify_btn.text = "🔓 VERIFY CODE (+₹1,000)"
-	verify_btn.custom_minimum_size = Vector2(260, 52)
+	verify_btn.text = "🔓 UNLOCK TIER 1 (+₹1,000)"
+	verify_btn.custom_minimum_size = Vector2(268, 50)
 	verify_btn.focus_mode = Control.FOCUS_NONE
-	verify_btn.add_theme_font_size_override("font_size", 16)
-	verify_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.12, 0.40, 0.22), Color(0.35, 1.0, 0.55), 10))
+	verify_btn.add_theme_font_size_override("font_size", 15)
+	verify_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.10, 0.42, 0.22), Color(0.35, 1.0, 0.55), 12, 2))
 	verify_btn.pressed.connect(_verify_code_puzzle)
 	lock_vb.add_child(verify_btn)
 
 	var hint_btn = Button.new()
-	hint_btn.text = "💡 SHOW LOGIC HINT"
-	hint_btn.custom_minimum_size = Vector2(200, 38)
+	hint_btn.text = "💡 LOGIC HINT"
+	hint_btn.custom_minimum_size = Vector2(190, 36)
 	hint_btn.focus_mode = Control.FOCUS_NONE
 	hint_btn.add_theme_font_size_override("font_size", 13)
-	hint_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.22, 0.18, 0.10), Color(1.0, 0.80, 0.25), 8))
+	hint_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.22, 0.17, 0.08), Color(1.0, 0.80, 0.25), 8))
 	hint_btn.pressed.connect(func():
 		_play_click(0.95)
 		code_hint_lbl.text = "💡 हिंट: 7, 3, 8 बाहर हैं! पाँचवें सुराग से '0' पक्का है (पहली जगह पर), पहले सुराग से '2' आखिरी जगह पर!"
@@ -1504,7 +1844,7 @@ func _verify_code_puzzle() -> void:
 	if code_digits[0] == 0 and code_digits[1] == 4 and code_digits[2] == 2:
 		puzzle_transitioning = true
 		_play_unlock()
-		puzzle_status_lbl.text = "✅ LOCK 1 UNLOCKED! +₹1,000 UNLOCKED! अगले पज़ल पर जा रहे हैं..."
+		puzzle_status_lbl.text = "✅ TIER 1 UNLOCKED! +₹1,000 VAULTED! अगले पज़ल पर जा रहे हैं..."
 		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.55))
 		await get_tree().create_timer(1.0).timeout
 		_load_puzzle_stage(2)
@@ -1517,7 +1857,6 @@ func _verify_code_puzzle() -> void:
 			code_hint_lbl.text = "💡 हिंट: आखिरी स्थान पर 2 है, पहले स्थान पर 0 है — अब बीच का अंक ढूंढें!"
 
 # --- PUZZLE STAGE 2: 4x4 POWER CIRCUIT CONNECT ---
-# Bitmask: 1=N, 2=E, 4=S, 8=W
 func _rotate_mask(mask: int, times: int) -> int:
 	var m = mask
 	for _t in range(times % 4):
@@ -1530,37 +1869,12 @@ func _rotate_mask(mask: int, times: int) -> int:
 	return m
 
 func _build_stage2_circuit_puzzle() -> void:
-	# Solved layout guaranteed path from (0,0) -> (3,3):
-	# Row 0: [E+S=6]   [E+W=10]  [S+W=12]  [S+W=12]
-	# Row 1: [N+E=3]   [E+W=10]  [N+S+E=7] [N+W=9]
-	# Row 2: [N+S=5]   [N+E=3]   [N+W=9]   [S+W=12]
-	# Row 3: [N+E=3]   [E+W=10]  [N+E+W=11][N+W=9]
-	# Wait — let's trace exact clean path (0,0)->(0,1)->(1,1)->(1,2)->(2,2)->(2,3)->(3,3) OR a winding snake path!
-	# Snake path:
-	# (0,0) E+S? No, let's make an exact unambiguous snake path with neat decoy tiles:
-	# (0,0)=E(2)+S(4)=6 -> (1,0)=W(8)+S(4)=12 -> (1,1)=N(1)+E(2)=3 -> (2,1)=W(8)+N(1)=9 -> (2,0)=S(4)+E(2)=6 -> (3,0)=W(8)+S(4)=12 -> (3,1)=N(1)+S(4)=5 -> (3,2)=N(1)+W(8)=9 -> (2,2)=E(2)+S(4)=6 -> (2,3)=N(1)+W(8)=9 -> Wait: (2,2) to (2,3) is South so (2,2) needs S(4) and (2,3) needs N(1)+E(2)=3 -> (3,3)=W(8)+N(1)=9!
-	# Let's verify every connection in row-major order (idx = y*4 + x):
-	# Path: (0,0)->(1,0)->(1,1)->(2,1)->(2,0)->(3,0)->(3,1)->(3,2)->(2,2)->(2,3)->(3,3)
-	# (0,0) out E(2) [corner 2|4=6]
-	# (1,0) in W(8), out S(4) -> 12
-	# (1,1) in N(1), out E(2) -> 3
-	# (2,1) in W(8), out N(1) -> 9
-	# (2,0) in S(4), out E(2) -> 6
-	# (3,0) in W(8), out S(4) -> 12
-	# (3,1) in N(1), out S(4) -> 5 (straight)
-	# (3,2) in N(1), out W(8) -> 9
-	# (2,2) in E(2), out S(4) -> 6
-	# (2,3) in N(1), out E(2) -> 3
-	# (3,3) in W(8), out N(1) -> 9
-	# Plus tiles off-path for clean look:
-	# (0,1)=5 (straight), (0,2)=3 (corner), (0,3)=10 (straight), (1,2)=12 (corner), (1,3)=10 (straight)
 	circuit_base_masks = [
 		6, 12, 6, 12,
 		5,  3, 9,  5,
 		3, 12, 6,  9,
 		10, 10, 3, 9
 	]
-	# Initial scrambled rotations (guaranteed unsolved at start, 1-3 taps away per tile!)
 	circuit_rots = [
 		1, 2, 1, 1,
 		1, 1, 2, 1,
@@ -1569,23 +1883,28 @@ func _build_stage2_circuit_puzzle() -> void:
 	]
 	circuit_powered.resize(16)
 	circuit_tile_nodes.clear()
+	circuit_btn_nodes.clear()
+
+	var pcb_panel = PanelContainer.new()
+	pcb_panel.set_anchors_preset(Control.PRESET_CENTER)
+	pcb_panel.offset_left = -215
+	pcb_panel.offset_top = -182
+	pcb_panel.offset_right = 215
+	pcb_panel.offset_bottom = 182
+	pcb_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.08, 0.07), Color(0.20, 0.85, 0.65, 0.8), 14, 2))
+	puzzle_stage_container.add_child(pcb_panel)
 
 	var center_vb = VBoxContainer.new()
-	center_vb.set_anchors_preset(Control.PRESET_CENTER)
-	center_vb.offset_left = -220
-	center_vb.offset_top = -185
-	center_vb.offset_right = 220
-	center_vb.offset_bottom = 185
 	center_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	center_vb.add_theme_constant_override("separation", 8)
-	puzzle_stage_container.add_child(center_vb)
+	center_vb.add_theme_constant_override("separation", 6)
+	pcb_panel.add_child(center_vb)
 
 	var top_tag = HBoxContainer.new()
 	center_vb.add_child(top_tag)
 	var src_lbl = Label.new()
 	src_lbl.text = "⚡ POWER SOURCE (यहाँ से शुरू)"
-	src_lbl.add_theme_font_size_override("font_size", 14)
-	src_lbl.add_theme_color_override("font_color", Color(0.35, 0.95, 1.0))
+	src_lbl.add_theme_font_size_override("font_size", 13)
+	src_lbl.add_theme_color_override("font_color", Color(0.25, 0.95, 1.0))
 	top_tag.add_child(src_lbl)
 
 	var grid = GridContainer.new()
@@ -1596,49 +1915,49 @@ func _build_stage2_circuit_puzzle() -> void:
 
 	for idx in range(16):
 		var btn = Button.new()
-		btn.custom_minimum_size = Vector2(82, 74)
+		btn.custom_minimum_size = Vector2(84, 72)
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.08, 0.12, 0.19), Color(0.28, 0.42, 0.62), 8))
+		btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.07, 0.11, 0.16), Color(0.28, 0.42, 0.58), 10))
 		btn.pressed.connect(_on_circuit_tile_tapped.bind(idx))
 		grid.add_child(btn)
+		circuit_btn_nodes.append(btn)
 
 		var pipe_root = Control.new()
 		pipe_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 		pipe_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(pipe_root)
 
-		# Center hub + 4 directional arms (N, E, S, W) drawn with crisp ColorRects!
 		var hub = ColorRect.new()
 		hub.name = "Hub"
-		hub.position = Vector2(33, 29)
+		hub.position = Vector2(34, 28)
 		hub.size = Vector2(16, 16)
 		hub.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pipe_root.add_child(hub)
 
 		var arm_n = ColorRect.new()
 		arm_n.name = "ArmN"
-		arm_n.position = Vector2(35, 0)
-		arm_n.size = Vector2(12, 34)
+		arm_n.position = Vector2(36, 0)
+		arm_n.size = Vector2(12, 32)
 		arm_n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pipe_root.add_child(arm_n)
 
 		var arm_e = ColorRect.new()
 		arm_e.name = "ArmE"
-		arm_e.position = Vector2(44, 31)
+		arm_e.position = Vector2(46, 30)
 		arm_e.size = Vector2(38, 12)
 		arm_e.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pipe_root.add_child(arm_e)
 
 		var arm_s = ColorRect.new()
 		arm_s.name = "ArmS"
-		arm_s.position = Vector2(35, 40)
-		arm_s.size = Vector2(12, 34)
+		arm_s.position = Vector2(36, 40)
+		arm_s.size = Vector2(12, 32)
 		arm_s.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pipe_root.add_child(arm_s)
 
 		var arm_w = ColorRect.new()
 		arm_w.name = "ArmW"
-		arm_w.position = Vector2(0, 31)
+		arm_w.position = Vector2(0, 30)
 		arm_w.size = Vector2(38, 12)
 		arm_w.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pipe_root.add_child(arm_w)
@@ -1652,7 +1971,7 @@ func _build_stage2_circuit_puzzle() -> void:
 		elif idx == 15:
 			var badge2 = Label.new()
 			badge2.text = "💰"
-			badge2.position = Vector2(54, 46)
+			badge2.position = Vector2(54, 44)
 			badge2.add_theme_font_size_override("font_size", 16)
 			pipe_root.add_child(badge2)
 
@@ -1663,8 +1982,8 @@ func _build_stage2_circuit_puzzle() -> void:
 	center_vb.add_child(bot_tag)
 	var dst_lbl = Label.new()
 	dst_lbl.text = "💰 VAULT CORE (यहाँ करंट पहुँचाएँ)"
-	dst_lbl.add_theme_font_size_override("font_size", 14)
-	dst_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.30))
+	dst_lbl.add_theme_font_size_override("font_size", 13)
+	dst_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.30))
 	bot_tag.add_child(dst_lbl)
 
 	_recompute_circuit_power()
@@ -1679,7 +1998,7 @@ func _on_circuit_tile_tapped(idx: int) -> void:
 	if circuit_powered[15]:
 		puzzle_transitioning = true
 		_play_unlock()
-		puzzle_status_lbl.text = "✅ CIRCUIT COMPLETE! +₹1,000 UNLOCKED! आखिरी लॉक खोलते हैं..."
+		puzzle_status_lbl.text = "✅ CIRCUIT COMPLETE! +₹1,000 VAULTED! आखिरी लॉक खोलते हैं..."
 		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.55))
 		await get_tree().create_timer(1.0).timeout
 		_load_puzzle_stage(3)
@@ -1688,7 +2007,6 @@ func _recompute_circuit_power() -> void:
 	for i in range(16):
 		circuit_powered[i] = false
 
-	# BFS from tile 0 (0,0)
 	var queue: Array[int] = [0]
 	circuit_powered[0] = true
 	while queue.size() > 0:
@@ -1697,7 +2015,6 @@ func _recompute_circuit_power() -> void:
 		var cy = cur / 4
 		var cmask = _rotate_mask(circuit_base_masks[cur], circuit_rots[cur])
 
-		# Check 4 neighbors: (dir_bit, opp_bit, nx, ny)
 		var dirs = [
 			[1, 4, cx, cy - 1],
 			[2, 8, cx + 1, cy],
@@ -1717,13 +2034,16 @@ func _recompute_circuit_power() -> void:
 				circuit_powered[nidx] = true
 				queue.append(nidx)
 
-	# Update visuals
 	for idx in range(16):
 		var mask = _rotate_mask(circuit_base_masks[idx], circuit_rots[idx])
 		var root = circuit_tile_nodes[idx]
+		var btn = circuit_btn_nodes[idx]
 		var col = Color(0.25, 0.98, 0.65) if circuit_powered[15] and circuit_powered[idx] else (
-			Color(0.28, 0.88, 1.0) if circuit_powered[idx] else Color(0.38, 0.44, 0.56)
+			Color(0.22, 0.90, 1.0) if circuit_powered[idx] else Color(0.55, 0.44, 0.25)
 		)
+		var b_border = Color(0.30, 1.0, 0.60) if circuit_powered[idx] else Color(0.28, 0.38, 0.50)
+		var b_bg = Color(0.06, 0.16, 0.20) if circuit_powered[idx] else Color(0.07, 0.10, 0.15)
+		btn.add_theme_stylebox_override("normal", _make_panel_style(b_bg, b_border, 10))
 		root.get_node("Hub").color = col
 		root.get_node("ArmN").visible = (mask & 1) != 0
 		root.get_node("ArmN").color = col
@@ -1746,15 +2066,14 @@ func _build_stage3_magic_matrix() -> void:
 
 	var root_vb = VBoxContainer.new()
 	root_vb.set_anchors_preset(Control.PRESET_CENTER)
-	root_vb.offset_left = -280
-	root_vb.offset_top = -185
-	root_vb.offset_right = 280
-	root_vb.offset_bottom = 185
+	root_vb.offset_left = -295
+	root_vb.offset_top = -182
+	root_vb.offset_right = 295
+	root_vb.offset_bottom = 182
 	root_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	root_vb.add_theme_constant_override("separation", 12)
+	root_vb.add_theme_constant_override("separation", 10)
 	puzzle_stage_container.add_child(root_vb)
 
-	# 4x4 Grid (3x3 board + right column for Row sums + bottom row for Col sums)
 	var matrix_grid = GridContainer.new()
 	matrix_grid.columns = 4
 	matrix_grid.add_theme_constant_override("h_separation", 8)
@@ -1765,32 +2084,31 @@ func _build_stage3_magic_matrix() -> void:
 		for c in range(3):
 			var idx = r * 3 + c
 			var cell = Button.new()
-			cell.custom_minimum_size = Vector2(115, 62)
+			cell.custom_minimum_size = Vector2(118, 60)
 			cell.focus_mode = Control.FOCUS_NONE
 			cell.add_theme_font_size_override("font_size", 18)
 			if MAGIC_FIXED.has(idx):
 				cell.text = "🔒 ₹%d" % MAGIC_FIXED[idx]
 				cell.disabled = true
 				cell.add_theme_color_override("font_disabled_color", Color(1.0, 0.90, 0.45))
-				cell.add_theme_stylebox_override("disabled", _make_panel_style(Color(0.20, 0.16, 0.08), Color(1.0, 0.78, 0.25), 8))
+				cell.add_theme_stylebox_override("disabled", _make_panel_style(Color(0.22, 0.16, 0.06), Color(1.0, 0.78, 0.25), 10, 2))
 			else:
 				cell.text = "❓"
-				cell.add_theme_stylebox_override("normal", _make_panel_style(Color(0.10, 0.15, 0.24), Color(0.35, 0.68, 1.0), 8))
+				cell.add_theme_stylebox_override("normal", _make_panel_style(Color(0.09, 0.14, 0.24), Color(0.35, 0.68, 1.0), 10))
 				cell.pressed.connect(_on_magic_cell_clicked.bind(idx))
 			matrix_grid.add_child(cell)
 			magic_cell_btns.append(cell)
 
 		var r_lbl = Label.new()
-		r_lbl.custom_minimum_size = Vector2(130, 62)
+		r_lbl.custom_minimum_size = Vector2(130, 60)
 		r_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		r_lbl.add_theme_font_size_override("font_size", 15)
 		matrix_grid.add_child(r_lbl)
 		magic_row_lbls.append(r_lbl)
 
-	# Bottom Row: Column Sums
 	for c in range(3):
 		var c_lbl = Label.new()
-		c_lbl.custom_minimum_size = Vector2(115, 36)
+		c_lbl.custom_minimum_size = Vector2(118, 34)
 		c_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		c_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		c_lbl.add_theme_font_size_override("font_size", 14)
@@ -1804,9 +2122,8 @@ func _build_stage3_magic_matrix() -> void:
 	corner_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 	matrix_grid.add_child(corner_lbl)
 
-	# Available Rupee Notes Tray
 	var tray_hdr = Label.new()
-	tray_hdr.text = "💵 नीचे से नोट चुनें (Select a Note) और ऊपर खाली '❓' बॉक्स में रखें:"
+	tray_hdr.text = "💵 नोट चुनें (Select Rupee Note) और ऊपर खाली '❓' बॉक्स में रखें:"
 	tray_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tray_hdr.add_theme_font_size_override("font_size", 14)
 	tray_hdr.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
@@ -1819,11 +2136,11 @@ func _build_stage3_magic_matrix() -> void:
 
 	for val in magic_tray:
 		var nb = Button.new()
-		nb.text = "₹%d" % val
-		nb.custom_minimum_size = Vector2(96, 48)
+		nb.text = "💵 ₹%d" % val
+		nb.custom_minimum_size = Vector2(102, 48)
 		nb.focus_mode = Control.FOCUS_NONE
 		nb.add_theme_font_size_override("font_size", 17)
-		nb.add_theme_stylebox_override("normal", _make_panel_style(Color(0.10, 0.28, 0.16), Color(0.35, 0.95, 0.55), 10))
+		nb.add_theme_stylebox_override("normal", _make_panel_style(NOTE_COLORS[val], Color(0.95, 0.95, 0.95, 0.85), 10, 2))
 		nb.pressed.connect(_on_note_tray_selected.bind(val))
 		tray_hb.add_child(nb)
 		magic_tray_btns[val] = nb
@@ -1840,7 +2157,6 @@ func _on_magic_cell_clicked(idx: int) -> void:
 		return
 	_play_click(1.1)
 
-	# If cell already has a note placed, return it to tray (or swap with selected_note)
 	if magic_board[idx] > 0:
 		var prev = magic_board[idx]
 		magic_board[idx] = 0
@@ -1853,7 +2169,6 @@ func _on_magic_cell_clicked(idx: int) -> void:
 		magic_board[idx] = selected_note
 		selected_note = -1
 	else:
-		# Auto-pick first available note if user taps cell directly without selecting tray first
 		for v in magic_tray:
 			if not (v in magic_board):
 				selected_note = v
@@ -1873,24 +2188,25 @@ func _refresh_magic_matrix_ui() -> void:
 		var val = magic_board[idx]
 		if val > 0:
 			btn.text = "💵 ₹%d" % val
-			btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.12, 0.30, 0.22), Color(0.45, 1.0, 0.65), 8))
+			btn.add_theme_stylebox_override("normal", _make_panel_style(NOTE_COLORS.get(val, Color(0.12, 0.30, 0.22)), Color(0.45, 1.0, 0.65), 10, 2))
 		else:
 			btn.text = "➕ रखें" if selected_note > 0 else "❓"
 			var border = Color(1.0, 0.88, 0.30) if selected_note > 0 else Color(0.35, 0.68, 1.0)
-			btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.10, 0.15, 0.24), border, 8))
+			btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.09, 0.14, 0.24), border, 10))
 
 	for v in magic_tray:
 		var tb: Button = magic_tray_btns[v]
 		var used = v in magic_board
 		tb.disabled = used
+		var col_base: Color = NOTE_COLORS[v]
 		if used:
-			tb.modulate = Color(0.45, 0.45, 0.45, 0.5)
+			tb.modulate = Color(0.40, 0.40, 0.45, 0.45)
 		elif selected_note == v:
 			tb.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			tb.add_theme_stylebox_override("normal", _make_panel_style(Color(0.20, 0.46, 0.18), Color(1.0, 0.92, 0.25), 10))
+			tb.add_theme_stylebox_override("normal", _make_panel_style(col_base.lightened(0.22), Color(1.0, 0.92, 0.25), 10, 3))
 		else:
 			tb.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			tb.add_theme_stylebox_override("normal", _make_panel_style(Color(0.10, 0.28, 0.16), Color(0.35, 0.95, 0.55), 10))
+			tb.add_theme_stylebox_override("normal", _make_panel_style(col_base, Color(0.85, 0.92, 1.0, 0.85), 10, 2))
 
 	for r in range(3):
 		var s = magic_board[r * 3] + magic_board[r * 3 + 1] + magic_board[r * 3 + 2]
@@ -1925,10 +2241,10 @@ func _check_magic_victory() -> void:
 func _build_puzzle_victory() -> void:
 	var vb = VBoxContainer.new()
 	vb.set_anchors_preset(Control.PRESET_CENTER)
-	vb.offset_left = -280
-	vb.offset_top = -140
-	vb.offset_right = 280
-	vb.offset_bottom = 140
+	vb.offset_left = -310
+	vb.offset_top = -150
+	vb.offset_right = 310
+	vb.offset_bottom = 150
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_theme_constant_override("separation", 18)
 	puzzle_stage_container.add_child(vb)
@@ -1936,7 +2252,7 @@ func _build_puzzle_victory() -> void:
 	var big_cash = Label.new()
 	big_cash.text = "💰 ₹ 3,000 UNLOCKED!"
 	big_cash.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	big_cash.add_theme_font_size_override("font_size", 42)
+	big_cash.add_theme_font_size_override("font_size", 44)
 	big_cash.add_theme_color_override("font_color", Color(0.40, 1.0, 0.55))
 	vb.add_child(big_cash)
 
@@ -1949,10 +2265,10 @@ func _build_puzzle_victory() -> void:
 
 	var collect_btn = Button.new()
 	collect_btn.text = "💵 ₹3,000 प्राप्त करें (COLLECT ₹3,000)"
-	collect_btn.custom_minimum_size = Vector2(340, 58)
+	collect_btn.custom_minimum_size = Vector2(360, 60)
 	collect_btn.focus_mode = Control.FOCUS_NONE
 	collect_btn.add_theme_font_size_override("font_size", 19)
-	collect_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.14, 0.45, 0.22), Color(1.0, 0.88, 0.28), 12))
+	collect_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.14, 0.45, 0.22), Color(1.0, 0.88, 0.28), 14, 2))
 	collect_btn.pressed.connect(_on_collect_3000_pressed)
 	vb.add_child(collect_btn)
 
@@ -1961,31 +2277,28 @@ func _on_collect_3000_pressed() -> void:
 	puzzle_overlay.visible = false
 	if locker_beacon:
 		locker_beacon.visible = false
-	# Show ₹3,000 right at the Centre-Top of the game!
 	if CheckpointManager:
 		CheckpointManager.set_money(3000, true)
 	_start_money_celebration_dialogue()
 
 # ==============================================================
-# 7. STORY PHASES, DIALOGUES & COMPANION FOLLOWING
+# 7. STORY PHASES, VOICE AUDIO DIALOGUES & COMPANIONS
 # ==============================================================
 func _start_cycle_intro() -> void:
 	current_phase = Phase.CYCLE_INTRO
 	if CheckpointManager:
 		CheckpointManager.set_controls_suppressed(true)
-	player_pos = Vector3(0.0, 0.0, 31.5)
+	player_pos = Vector3(-1.5, 0.0, 31.5)
 	player_root.position = player_pos
-	player_yaw = 0.0
-	player_root.rotation.y = 0.0
+	player_yaw = -PI * 0.5 # Facing East (+X) toward Right Side Gate
+	player_root.rotation.y = player_yaw
 	player_visual.rotation.y = PI
 
-	# Face Sahil & Aashutosh slightly toward each other & player
-	sahil_node.position = Vector3(-1.5, 0.0, 30.2)
-	sahil_node.rotation.y = atan2(0.8, 0.9)
-	aashu_node.position = Vector3(1.5, 0.0, 30.2)
-	aashu_node.rotation.y = atan2(-0.8, 0.9)
+	sahil_node.position = Vector3(0.4, 0.0, 29.8)
+	sahil_node.rotation.y = atan2(player_pos.x - sahil_node.position.x, player_pos.z - sahil_node.position.z)
+	aashu_node.position = Vector3(0.4, 0.0, 33.2)
+	aashu_node.rotation.y = atan2(player_pos.x - aashu_node.position.x, player_pos.z - aashu_node.position.z)
 
-	# Cinematic framing showing school cycle stand & 3 friends with bags
 	cam_pivot.position = Vector3(0.0, 1.55, 0.0)
 	cam.position = Vector3(0.2, 0.4, 3.6)
 	cam.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
@@ -1998,19 +2311,22 @@ func _start_cycle_intro() -> void:
 			"speaker": "🧢 साहिल (SAHIL) — [साइकिल स्टैंड के पास]",
 			"avatar": tex_avatar_sahil,
 			"color": Color(1.0, 0.85, 0.30),
-			"text": "\"चलो भाई, हम तीनों ने अपनी-अपनी साइकिल स्कूल स्टैंड में लॉक कर दी है। अपने बैग संभाल लो—अब सीधे बस स्टैंड की ओर चलते हैं!\""
+			"voice": "bus_intro_sahil",
+			"text": "\"चलो भाई, हम तीनों ने अपनी-अपनी साइकिल स्कूल स्टैंड में लॉक कर दी है। अपने बैग संभाल लो—अब दाहिनी तरफ वाले साइड गेट से बाहर निकलकर बस स्टैंड चलते हैं!\""
 		},
 		{
 			"speaker": "👓 आशुतोष (AASHUTOSH) — [बैग कंधे पर टांगते हुए]",
 			"avatar": tex_avatar_aashu,
 			"color": Color(0.45, 0.82, 1.0),
+			"voice": "bus_intro_aashu",
 			"text": "\"मेरे बैग में भानगढ़ का नक्शा और सारे सेंसर्स हैं। चलो जल्दी निकलते हैं, वरना भानगढ़ जाने वाली रात की बस छूट जाएगी!\""
 		},
 		{
 			"speaker": "🎒 तू (YOU / खिलाड़ी)",
 			"avatar": tex_avatar_player,
 			"color": Color(0.35, 0.95, 1.0),
-			"text": "\"सही कहा! चलो स्कूल गेट से बाहर निकलकर सीधे पानसेमल बस स्टैंड चलते हैं और भानगढ़ की बस ढूंढते हैं!\""
+			"voice": "bus_intro_player",
+			"text": "\"सही कहा! चलो स्कूल के साइड गेट से निकलकर पानसेमल बस स्टैंड की ओर चलते हैं और भानगढ़ की बस ढूंढते हैं!\""
 		}
 	], _begin_walk_to_bus_stand)
 
@@ -2021,26 +2337,30 @@ func _begin_walk_to_bus_stand() -> void:
 	skip_walk_btn.visible = true
 	cam.position = Vector3(0.35, 0.22, 2.8)
 	cam.rotation_degrees = Vector3(-8.0, 0.0, 0.0)
-	banner_label.text = "🚶 पानसेमल बस स्टैंड की ओर चलें (Walk to Bus Stand)"
+	banner_label.text = "🚪 साइड गेट (+X) से निकलकर बस स्टैंड की ओर चलें"
 
 func _on_skip_walk_pressed() -> void:
 	if current_phase != Phase.WALK_TO_BUS_STAND:
 		return
-	player_pos = Vector3(0.0, 0.0, -18.0)
+	player_pos = Vector3(CHOWK_X, 0.0, -28.0)
+	player_yaw = 0.0
 	player_root.position = player_pos
-	sahil_node.position = Vector3(-1.5, 0.0, -16.5)
-	aashu_node.position = Vector3(1.5, 0.0, -16.5)
+	player_root.rotation.y = player_yaw
+	sahil_node.position = Vector3(CHOWK_X - 1.5, 0.0, -26.5)
+	aashu_node.position = Vector3(CHOWK_X + 1.5, 0.0, -26.5)
 	_enter_bus_stand_search()
 
 func _enter_bus_stand_search() -> void:
 	current_phase = Phase.SEARCH_BUSES
 	skip_walk_btn.visible = false
+	if gate_beacon: gate_beacon.visible = false
 	if stand_beacon: stand_beacon.visible = false
 	if bus_beacon: bus_beacon.visible = true
 	if audio_bus_idle and audio_bus_idle.stream and not audio_bus_idle.playing:
 		audio_bus_idle.play()
 
 	banner_label.text = "🚌 भानगढ़ जाने वाली बस ढूंढें (Check Bus Boards [E])"
+	_play_voice("bus_arrive_sahil")
 	_show_toast("🚌 बस स्टैंड पहुँच गए! खड़ी बसों के पास जाकर [E] / ACTION दबाकर भानगढ़ बस ढूंढें!", 4.5)
 
 func _start_money_convo_outside_bus() -> void:
@@ -2049,7 +2369,6 @@ func _start_money_convo_outside_bus() -> void:
 		CheckpointManager.set_controls_suppressed(true)
 	if interact_btn: interact_btn.visible = false
 
-	# Position all 3 outside the Bhangarh Express Bus
 	player_pos = bhangarh_bus_spot + Vector3(-0.8, 0.0, 0.4)
 	player_root.position = player_pos
 	player_yaw = -PI * 0.35
@@ -2071,36 +2390,42 @@ func _start_money_convo_outside_bus() -> void:
 			"speaker": "👓 आशुतोष (AASHUTOSH) — [लाल बस की ओर इशारा करते हुए]",
 			"avatar": tex_avatar_aashu,
 			"color": Color(0.45, 0.82, 1.0),
+			"voice": "bus_found_aashu",
 			"text": "\"मिल गई!! ये रही 'भानगढ़ / अलवर एक्सप्रेस' बस! चलो जल्दी अंदर चलते हैं!\""
 		},
 		{
 			"speaker": "🎒 तू (YOU / खिलाड़ी) — [बस के दरवाज़े पर रुकते हुए]",
 			"avatar": tex_avatar_player,
 			"color": Color(0.35, 0.95, 1.0),
+			"voice": "bus_money_player",
 			"text": "\"अरे रुको भाई! बस में बैठने से पहले ये तो पूछ लें—किसके पास कितने पैसे हैं? टिकट, खाने और रास्ते के खर्च के लिए पैसे चाहिए ना!\""
 		},
 		{
 			"speaker": "🧢 साहिल (SAHIL) — [जेब टटोलते हुए]",
 			"avatar": tex_avatar_sahil,
 			"color": Color(1.0, 0.85, 0.30),
+			"voice": "bus_money_sahil",
 			"text": "\"यार मेरे पास तो सिर्फ़ ₹450 ही हैं... घर से निकलते वक्त बस इतना ही कैश मिला था।\""
 		},
 		{
 			"speaker": "👓 आशुतोष (AASHUTOSH)",
 			"avatar": tex_avatar_aashu,
 			"color": Color(0.45, 0.82, 1.0),
+			"voice": "bus_money_aashu",
 			"text": "\"और मेरे पास कुल ₹350 बचे हैं! मिलाकर सिर्फ़ ₹800 हुए... भानगढ़ तक तीनों के टिकट और इमरजेंसी के लिए कम से कम ₹3,000 तो लगेंगे!\""
 		},
 		{
 			"speaker": "🧢 साहिल (SAHIL) — [स्मार्ट कैश लॉकर दिखाते हुए]",
 			"avatar": tex_avatar_sahil,
 			"color": Color(1.0, 0.85, 0.30),
+			"voice": "bus_locker_sahil",
 			"text": "\"अरे हाँ! वो सामने चमकता हुआ 'स्मार्ट डिजिटल कैश लॉकर' देखो! मेरे भैया ने इमरजेंसी के ₹3,000 इसी में डाले थे—पर इसे खोलने के लिए 3-लेवल दिमागी पज़ल सॉल्व करना होगा!\""
 		},
 		{
 			"speaker": "🎒 तू (YOU / खिलाड़ी)",
 			"avatar": tex_avatar_player,
 			"color": Color(0.35, 0.95, 1.0),
+			"voice": "bus_locker_player",
 			"text": "\"कमाल है! चलो फिर तीनों मिलकर दिमाग लगाते हैं और पज़ल सॉल्व करके पूरे ₹3,000 निकालते हैं!\""
 		}
 	], _ready_for_locker_puzzle)
@@ -2126,12 +2451,14 @@ func _start_money_celebration_dialogue() -> void:
 			"speaker": "🧢 साहिल (SAHIL) — [खुशी से]",
 			"avatar": tex_avatar_sahil,
 			"color": Color(1.0, 0.85, 0.30),
+			"voice": "bus_win_sahil",
 			"text": "\"जबरदस्त भाई!! पज़ल सॉल्व हो गया और पूरे ₹3,000 मिल गए! ऊपर स्क्रीन पर देखो हमारा बैलेंस ₹3,000 हो गया है!\""
 		},
 		{
 			"speaker": "👓 आशुतोष (AASHUTOSH)",
 			"avatar": tex_avatar_aashu,
 			"color": Color(0.45, 0.82, 1.0),
+			"voice": "bus_win_aashu",
 			"text": "\"अब भानगढ़ के टिकट और रास्ते के खर्च की कोई टेंशन नहीं! चलो दोस्तों, बैग लेकर बस में बैठते हैं—कृपाल को बचाना है!\""
 		}
 	], _finish_scene)
@@ -2151,6 +2478,7 @@ func _run_dialogue_sequence(lines: Array[Dictionary], on_done: Callable) -> void
 func _show_current_dialogue() -> void:
 	if dialogue_idx >= active_dialogues.size():
 		if subtitle_panel: subtitle_panel.visible = false
+		if audio_voice: audio_voice.stop()
 		can_advance_dialogue = false
 		if dialogue_done_callback.is_valid():
 			dialogue_done_callback.call()
@@ -2163,7 +2491,11 @@ func _show_current_dialogue() -> void:
 	speaker_label.add_theme_color_override("font_color", d["color"])
 	dialogue_label.text = d["text"]
 	avatar_rect.texture = d["avatar"]
-	_play_click(1.05)
+
+	if d.has("voice") and d["voice"] != "":
+		_play_voice(d["voice"])
+	else:
+		_play_click(1.05)
 
 	await get_tree().create_timer(0.35).timeout
 	can_advance_dialogue = true
@@ -2185,14 +2517,12 @@ func _show_toast(msg: String, duration: float = 3.2) -> void:
 # 8. INPUT, WALKING PHYSICS & INTERACTION LOOP
 # ==============================================================
 func _input(event: InputEvent) -> void:
-	# Dialogue advance via Space / Enter
 	if subtitle_panel and subtitle_panel.visible and can_advance_dialogue:
 		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER]:
 			_advance_dialogue()
 			get_viewport().set_input_as_handled()
 			return
 
-	# Walkable gameplay look & hotkeys
 	if current_phase in [Phase.WALK_TO_BUS_STAND, Phase.SEARCH_BUSES, Phase.READY_FOR_PUZZLE]:
 		if event is InputEventKey and event.pressed and not event.echo:
 			if event.keycode == KEY_V:
@@ -2233,8 +2563,7 @@ func _process(delta: float) -> void:
 		if toast_timer <= 0.0 and toast_panel:
 			toast_panel.visible = false
 
-	# Pulse beacons gently
-	for b in [stand_beacon, bus_beacon, locker_beacon]:
+	for b in [gate_beacon, stand_beacon, bus_beacon, locker_beacon]:
 		if b and b.visible:
 			b.scale.x = 1.0 + sin(walk_anim_time * 3.5) * 0.12
 			b.scale.z = b.scale.x
@@ -2286,9 +2615,14 @@ func _handle_walking(delta: float) -> void:
 	_animate_limbs(player_visual, walk_anim_time, is_moving)
 
 	if current_phase == Phase.WALK_TO_BUS_STAND:
-		var d = max(0, int(player_pos.z - BUS_STAND_ENTRY_Z))
+		var rem_x = maxf(0.0, CHOWK_X - player_pos.x)
+		var rem_z = maxf(0.0, player_pos.z - BUS_STAND_ENTRY_Z)
+		var d = int(rem_x + rem_z)
 		dist_label.text = "📍 बस स्टैंड: %d M" % d
-		if player_pos.z <= BUS_STAND_ENTRY_Z:
+		if player_pos.x > 14.0 and gate_beacon and gate_beacon.visible:
+			gate_beacon.visible = false
+			banner_label.text = "🚶 बाज़ार रोड से होते हुए चौक पर बाएँ मुड़ें ➔ बस स्टैंड"
+		if player_pos.x >= CHOWK_X - 8.0 and player_pos.z <= BUS_STAND_ENTRY_Z:
 			_enter_bus_stand_search()
 	elif current_phase == Phase.SEARCH_BUSES:
 		var d_bus = max(0, int(player_pos.distance_to(bhangarh_bus_spot)))
@@ -2299,7 +2633,6 @@ func _handle_walking(delta: float) -> void:
 
 func _clamp_to_walk_zones(pos: Vector3) -> Vector3:
 	var p2 = Vector2(pos.x, pos.z)
-	# Push out of solid 3D objects
 	for rect in solid_boxes:
 		if rect.has_point(p2):
 			var d_left = absf(p2.x - rect.position.x)
@@ -2316,7 +2649,6 @@ func _clamp_to_walk_zones(pos: Vector3) -> Vector3:
 		if z.has_point(p2):
 			return Vector3(p2.x, 0.0, p2.y)
 
-	# Nearest clamped point inside valid zones
 	var best = p2
 	var best_dist = INF
 	for z in WALK_ZONES:
@@ -2373,18 +2705,17 @@ func _update_proximity_prompts() -> void:
 func _trigger_interaction() -> void:
 	if active_interact_id == "":
 		if current_phase == Phase.READY_FOR_PUZZLE:
-			# Allow tapping [E] slightly farther if player wants convenience
 			_open_puzzle_minigame()
 		return
 
 	if active_interact_id == "bus_indore":
 		checked_buses["indore"] = true
-		_play_click(0.85)
-		_show_toast("🧢 साहिल: \"अरे ये तो इंदौर वाली बस है भाई! भानगढ़ वाली आगे दाहिनी तरफ (Right Bay) में होगी!\"", 3.8)
+		_play_voice("bus_check_indore_sahil")
+		_show_toast("🧢 साहिल: \"अरे ये तो इंदौर वाली बस है भाई! भानगढ़ वाली आगे दाहिनी तरफ (Right Bay) में होगी!\"", 4.0)
 	elif active_interact_id == "bus_ujjain":
 		checked_buses["ujjain"] = true
-		_play_click(0.85)
-		_show_toast("👓 आशुतोष: \"ये उज्जैन महाकाल ट्रैवल्स है! वह सामने दाहिनी तरफ लाल बस पर 'भानगढ़' लिखा दिख रहा है!\"", 3.8)
+		_play_voice("bus_check_ujjain_aashu")
+		_show_toast("👓 आशुतोष: \"ये उज्जैन महाकाल ट्रैवल्स है! वह सामने दाहिनी तरफ लाल बस पर 'भानगढ़' लिखा दिख रहा है!\"", 4.0)
 	elif active_interact_id == "bus_bhangarh":
 		_play_unlock()
 		_start_money_convo_outside_bus()
