@@ -110,8 +110,8 @@ const CHAPTERS = [
 		"num": "9",
 		"icon": "🚍",
 		"id": "bus_journey",
-		"title": "Bus Journey & Jungle Breakdown",
-		"sub": "बस में बैठकर जंगल के रास्ते सफ़र, बीच रास्ते में बस खराब व नीचे उतरना",
+		"title": "Bus Journey, Breakdown & Daksh-Shivam Car",
+		"sub": "जंगल में बस खराब — पीछे से गाड़ी लेकर दक्ष और शिवम का पहुंचना",
 		"scene": "res://scenes/bus_journey.tscn"
 	}
 ]

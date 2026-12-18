@@ -18,6 +18,7 @@ enum Phase {
 	BREAKDOWN_EVENT,
 	DISEMBARK_AND_EXPLORE,
 	STUCK_CONVO,
+	CAR_ARRIVAL_REUNION,
 	MISSION_COMPLETE
 }
 
@@ -103,9 +104,19 @@ var seated_passengers: Array[Node3D] = []
 
 var standing_sahil: Node3D
 var standing_aashu: Node3D
+var standing_daksh: Node3D
+var standing_shivam: Node3D
 var standing_driver: Node3D
 var standing_passengers: Array[Node3D] = []
 var friends_beacon: CSGCylinder3D
+
+# Daksh & Shivam Rescue Car + Animation flags
+var daksh_car: Node3D
+var car_door_l_pivot: Node3D
+var car_door_r_pivot: Node3D
+var car_wheel_meshes: Array[MeshInstance3D] = []
+var car_driving_in: bool = false
+var reunion_walking: bool = false
 
 # Hotspot positions outside bus
 var pos_driver_out := Vector3(0.95, 0.0, -6.20)
@@ -148,6 +159,8 @@ var end_card: PanelContainer
 var tex_avatar_player: Texture2D
 var tex_avatar_sahil: Texture2D
 var tex_avatar_aashu: Texture2D
+var tex_avatar_daksh: Texture2D
+var tex_avatar_shivam: Texture2D
 var tex_avatar_mission: Texture2D
 var tex_sahil_shirt: Texture2D
 
@@ -163,6 +176,8 @@ func _ready() -> void:
 	tex_avatar_aashu = load("res://textures/avatar_aashutosh.png")
 	tex_avatar_mission = load("res://textures/avatar_mission.png")
 	tex_sahil_shirt = load("res://textures/tex_sahil_shirt.png")
+	tex_avatar_daksh = _make_friend_avatar_tex(Color(0.12, 0.78, 0.62), Color(0.12, 0.42, 0.36), false)
+	tex_avatar_shivam = _make_friend_avatar_tex(Color(1.0, 0.62, 0.22), Color(0.54, 0.14, 0.18), true)
 
 	_setup_atmosphere()
 	_setup_audio()
@@ -284,7 +299,16 @@ func _setup_audio() -> void:
 		"bj_npc_passenger",
 		"bj_stuck_sahil",
 		"bj_stuck_aashu",
-		"bj_stuck_player"
+		"bj_stuck_player",
+		"bj_reunion_daksh_1",
+		"bj_reunion_player_1",
+		"bj_reunion_aashu_1",
+		"bj_reunion_shivam_1",
+		"bj_reunion_daksh_2",
+		"bj_reunion_shivam_2",
+		"bj_reunion_daksh_3",
+		"bj_reunion_shivam_3",
+		"bj_reunion_sahil_final"
 	]
 	for k in keys:
 		voice_streams[k] = _load_audio_safe("res://audio/%s.mp3" % k)
@@ -1197,6 +1221,16 @@ func _build_characters() -> void:
 	standing_aashu.visible = false
 	add_child(standing_aashu)
 
+	standing_daksh = _build_person_model("daksh", false)
+	standing_daksh.position = Vector3(1.5, 0.0, -7.2)
+	standing_daksh.visible = false
+	add_child(standing_daksh)
+
+	standing_shivam = _build_person_model("shivam", false)
+	standing_shivam.position = Vector3(3.3, 0.0, -7.2)
+	standing_shivam.visible = false
+	add_child(standing_shivam)
+
 	friends_beacon = CSGCylinder3D.new()
 	friends_beacon.radius = 0.45
 	friends_beacon.height = 5.0
@@ -1204,6 +1238,165 @@ func _build_characters() -> void:
 	friends_beacon.material = _create_mat(Color(1.0, 0.42, 0.18), 0.3, 0.0, Color(1.0, 0.35, 0.14), 2.5, 0.28)
 	friends_beacon.visible = false
 	add_child(friends_beacon)
+
+	_build_rescue_car()
+
+func _build_rescue_car() -> void:
+	daksh_car = Node3D.new()
+	daksh_car.name = "DakshShivamRescueCar"
+	daksh_car.position = Vector3(2.45, 0.0, 56.0)
+	daksh_car.visible = false
+	add_child(daksh_car)
+
+	var mat_car = _create_mat(Color(0.10, 0.20, 0.34), 0.28, 0.55)
+	var mat_trim = _create_mat(Color(0.08, 0.08, 0.10), 0.72)
+	var mat_glass = _create_mat(Color(0.12, 0.22, 0.32), 0.12, 0.2, Color.BLACK, 0.0, 0.42)
+	var mat_chrome = _create_mat(Color(0.84, 0.88, 0.92), 0.18, 0.90)
+	var mat_hl = _create_mat(Color(1.0, 0.96, 0.84), 0.1, 0.0, Color(1.0, 0.94, 0.76), 5.0)
+	var mat_tl = _create_mat(Color(0.95, 0.12, 0.10), 0.2, 0.0, Color(1.0, 0.15, 0.12), 2.5)
+	var mat_tire = _create_mat(Color(0.06, 0.06, 0.07), 0.9)
+
+	# Lower SUV Body Chassis & Hood (facing -Z)
+	var lower_body = CSGBox3D.new()
+	lower_body.size = Vector3(1.92, 0.72, 4.45)
+	lower_body.position = Vector3(0.0, 0.68, 0.0)
+	lower_body.material = mat_car
+	daksh_car.add_child(lower_body)
+
+	var cabin_top = CSGBox3D.new()
+	cabin_top.size = Vector3(1.74, 0.62, 2.35)
+	cabin_top.position = Vector3(0.0, 1.32, 0.35)
+	cabin_top.material = mat_car
+	daksh_car.add_child(cabin_top)
+
+	var windshield = CSGBox3D.new()
+	windshield.size = Vector3(1.62, 0.56, 0.08)
+	windshield.position = Vector3(0.0, 1.28, -0.84)
+	windshield.rotation_degrees = Vector3(-28.0, 0.0, 0.0)
+	windshield.material = mat_glass
+	daksh_car.add_child(windshield)
+
+	var rear_glass = CSGBox3D.new()
+	rear_glass.size = Vector3(1.58, 0.50, 0.08)
+	rear_glass.position = Vector3(0.0, 1.30, 1.54)
+	rear_glass.rotation_degrees = Vector3(22.0, 0.0, 0.0)
+	rear_glass.material = mat_glass
+	daksh_car.add_child(rear_glass)
+
+	for sx in [-0.88, 0.88]:
+		var side_win = CSGBox3D.new()
+		side_win.size = Vector3(0.04, 0.46, 2.05)
+		side_win.position = Vector3(sx, 1.30, 0.35)
+		side_win.material = mat_glass
+		daksh_car.add_child(side_win)
+
+	# Hinged Opening Left & Right Front Doors!
+	car_door_l_pivot = Node3D.new()
+	car_door_l_pivot.position = Vector3(-0.96, 0.68, -0.58)
+	daksh_car.add_child(car_door_l_pivot)
+	var cdl = CSGBox3D.new()
+	cdl.size = Vector3(0.06, 0.68, 0.96)
+	cdl.position = Vector3(0.0, 0.0, 0.48)
+	cdl.material = mat_car
+	car_door_l_pivot.add_child(cdl)
+
+	car_door_r_pivot = Node3D.new()
+	car_door_r_pivot.position = Vector3(0.96, 0.68, -0.58)
+	daksh_car.add_child(car_door_r_pivot)
+	var cdr = CSGBox3D.new()
+	cdr.size = Vector3(0.06, 0.68, 0.96)
+	cdr.position = Vector3(0.0, 0.0, 0.48)
+	cdr.material = mat_car
+	car_door_r_pivot.add_child(cdr)
+
+	# Bumpers, Grille, Plate & Headlight Beams
+	var grille = CSGBox3D.new()
+	grille.size = Vector3(1.18, 0.28, 0.08)
+	grille.position = Vector3(0.0, 0.72, -2.24)
+	grille.material = mat_trim
+	daksh_car.add_child(grille)
+
+	for bx in [-0.72, 0.72]:
+		var hl = CSGBox3D.new()
+		hl.size = Vector3(0.32, 0.16, 0.08)
+		hl.position = Vector3(bx, 0.74, -2.24)
+		hl.material = mat_hl
+		daksh_car.add_child(hl)
+
+		var spot = SpotLight3D.new()
+		spot.light_color = Color(0.96, 0.98, 1.0)
+		spot.light_energy = 10.5
+		spot.spot_range = 48.0
+		spot.spot_angle = 36.0
+		spot.position = Vector3(bx, 0.78, -2.30)
+		spot.rotation_degrees = Vector3(-5.0, 0.0, 0.0)
+		daksh_car.add_child(spot)
+
+		var tl = CSGBox3D.new()
+		tl.size = Vector3(0.34, 0.15, 0.08)
+		tl.position = Vector3(bx, 0.78, 2.24)
+		tl.material = mat_tl
+		daksh_car.add_child(tl)
+
+	# 4 Wheels
+	for wx in [-0.90, 0.90]:
+		for wz in [-1.38, 1.38]:
+			var wm = MeshInstance3D.new()
+			var cyl = CylinderMesh.new()
+			cyl.top_radius = 0.36
+			cyl.bottom_radius = 0.36
+			cyl.height = 0.22
+			wm.mesh = cyl
+			wm.position = Vector3(wx, 0.36, wz)
+			wm.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+			wm.material_override = mat_tire
+			daksh_car.add_child(wm)
+			car_wheel_meshes.append(wm)
+
+	# Interior warm courtesy dome light
+	var dome = OmniLight3D.new()
+	dome.light_color = Color(1.0, 0.88, 0.65)
+	dome.light_energy = 1.6
+	dome.omni_range = 4.2
+	dome.position = Vector3(0.0, 1.35, 0.2)
+	daksh_car.add_child(dome)
+
+func _make_friend_avatar_tex(border_col: Color, shirt_col: Color, has_glasses: bool) -> ImageTexture:
+	var sz = 96
+	var img = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var center = Vector2(sz * 0.5, sz * 0.5)
+	var bg_col = Color(0.10, 0.08, 0.09, 1.0)
+	var skin = Color(0.84, 0.66, 0.52, 1.0)
+	var hair = Color(0.10, 0.09, 0.08, 1.0)
+
+	for y in range(sz):
+		for x in range(sz):
+			var d = Vector2(x, y).distance_to(center)
+			if d <= 46.0 and d >= 41.5:
+				img.set_pixel(x, y, border_col)
+			elif d < 41.5:
+				var col = bg_col
+				# Shoulders / Jacket
+				if y > 62 and absf(x - 48.0) < (y - 44.0) * 1.15:
+					col = shirt_col
+				# Head oval
+				var hd = Vector2((x - 48.0) / 14.0, (y - 42.0) / 17.0).length()
+				if hd <= 1.0:
+					col = skin
+					# Hair top
+					if y < 32 or (y < 38 and absf(x - 48.0) > 10.5):
+						col = hair
+					# Eyes
+					if y >= 40 and y <= 43 and (absf(x - 42.0) < 2.2 or absf(x - 54.0) < 2.2):
+						col = Color(0.08, 0.08, 0.10)
+					# Smile
+					if y >= 50 and y <= 52 and absf(x - 48.0) < 5.0:
+						col = Color(0.65, 0.36, 0.34)
+					if has_glasses and y >= 39 and y <= 45 and ((absf(x - 42.0) < 5.0 and absf(x - 42.0) > 3.2) or (absf(x - 54.0) < 5.0 and absf(x - 54.0) > 3.2)):
+						col = Color(0.15, 0.15, 0.18)
+				img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
 
 func _build_person_model(who: String, seated: bool) -> Node3D:
 	var root = Node3D.new()
@@ -1234,6 +1427,14 @@ func _build_person_model(who: String, seated: bool) -> Node3D:
 		mat_shirt = _create_mat(Color(0.16, 0.42, 0.48), 0.70)
 		mat_pants = _create_mat(Color(0.15, 0.16, 0.20), 0.82)
 		mat_hair = _create_mat(Color(0.09, 0.08, 0.07), 0.85)
+	elif who == "daksh":
+		mat_shirt = _create_mat(Color(0.10, 0.44, 0.38), 0.68) # Teal-Emerald Varsity Jacket
+		mat_pants = _create_mat(Color(0.12, 0.13, 0.16), 0.82)
+		mat_hair = _create_mat(Color(0.08, 0.07, 0.06), 0.82)
+	elif who == "shivam":
+		mat_shirt = _create_mat(Color(0.56, 0.16, 0.18), 0.70) # Maroon Jacket/Overshirt
+		mat_pants = _create_mat(Color(0.20, 0.22, 0.26), 0.84)
+		mat_hair = _create_mat(Color(0.10, 0.09, 0.08), 0.85)
 	elif who == "driver":
 		mat_shirt = _create_mat(Color(0.64, 0.56, 0.38), 0.78) # Khaki driver shirt
 		mat_pants = _create_mat(Color(0.32, 0.28, 0.20), 0.85)
@@ -1574,14 +1775,14 @@ func _build_ui() -> void:
 	end_card.add_child(ec_vb)
 
 	var ec_title = Label.new()
-	ec_title.text = "🔱 TO BE CONTINUED — घने जंगल में फँसे!"
+	ec_title.text = "🔱 5 DOST EK SAATH — BHANGARH MISSION READY!"
 	ec_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ec_title.add_theme_font_size_override("font_size", 21)
+	ec_title.add_theme_font_size_override("font_size", 20)
 	ec_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
 	ec_vb.add_child(ec_title)
 
 	var ec_desc = Label.new()
-	ec_desc.text = "भानगढ़ एक्सप्रेस बस घने अँधेरे जंगल के बीचों-बीच खराब होकर रुक गई है।\nसभी यात्री और तीनों दोस्त नीचे उतर आए हैं—कोई सिग्नल या मैकेनिक नहीं है।\nआज रात किसी भी हाल में भानगढ़ पहुँचना ज़रूरी है... आगे क्या होगा?!"
+	ec_desc.text = "घने जंगल में खराब हुई बस के पास पीछे से दक्ष और शिवम गाड़ी लेकर आ पहुँचे!\nटीम ट्रैकर से लोकेशन ट्रेस करके दोनों दोस्त पानसेमल होते हुए सीधे जंगल तक पहुँच गए।\nअब पाँचों दोस्त गाड़ी में बैठकर भानगढ़ किले में कृपाल को बचाने निकल रहे हैं!"
 	ec_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ec_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ec_desc.add_theme_font_size_override("font_size", 15)
@@ -1826,6 +2027,159 @@ func _start_stuck_convo() -> void:
 			"voice": "bj_stuck_player",
 			"text": "\"भाई, अब क्या करेंगे?! हमारा आज रात को भानगढ़ पहुँचना बहुत ज़रूरी है—कृपाल अकेला उस खौफनाक जगह में फँसा है! अब हम क्या करेंगे?!\""
 		}
+	], _start_car_arrival_and_reunion)
+
+func _start_car_arrival_and_reunion() -> void:
+	current_phase = Phase.CAR_ARRIVAL_REUNION
+	if CheckpointManager:
+		CheckpointManager.set_controls_suppressed(true)
+	if subtitle_panel: subtitle_panel.visible = false
+	banner_label.text = "🚗 अरे?! पीछे से तेज़ हेडलाइट वाली गाड़ी कौन लेकर आ रहा है?!"
+	status_badge_lbl.text = "🎬 REUNION"
+
+	# Show car approaching from far behind broken bus!
+	if daksh_car:
+		daksh_car.visible = true
+		daksh_car.position = Vector3(2.45, 0.0, 52.0)
+		daksh_car.rotation_degrees.y = 0.0
+	car_driving_in = true
+
+	if audio_engine and audio_engine.stream:
+		audio_engine.pitch_scale = 1.15
+		audio_engine.play()
+	if audio_horn and audio_horn.stream:
+		audio_horn.play()
+
+	# Turn friends & camera toward the approaching car headlights!
+	player_yaw = -PI * 0.65
+	var tw_cam = create_tween()
+	tw_cam.set_parallel(true)
+	tw_cam.tween_property(player_root, "rotation:y", player_yaw, 1.2)
+	tw_cam.tween_property(cam, "position", Vector3(0.4, 0.55, 3.8), 1.2)
+	standing_sahil.rotation.y = atan2(2.45 - standing_sahil.position.x, -7.0 - standing_sahil.position.z)
+	standing_aashu.rotation.y = atan2(2.45 - standing_aashu.position.x, -7.0 - standing_aashu.position.z)
+
+	_show_toast("🚗 पीछे घने जंगल से तेज़ हेडलाइट चमकती हुई एक कार आ रही है!!", 3.5)
+
+	# Drive car smoothly past the smoking bus & stop beside the friends
+	var tw_car = create_tween()
+	tw_car.tween_property(daksh_car, "position", Vector3(2.35, 0.0, -7.2), 3.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw_car.parallel().tween_property(daksh_car, "rotation_degrees:y", 22.0, 3.4)
+	await tw_car.finished
+
+	car_driving_in = false
+	if audio_engine:
+		audio_engine.stop()
+	if audio_horn and audio_horn.stream:
+		audio_horn.play()
+	await get_tree().create_timer(0.45).timeout
+
+	# Swing both front car doors open + Daksh & Shivam hop out and walk over!
+	if audio_door and audio_door.stream:
+		audio_door.play()
+	var tw_doors = create_tween()
+	tw_doors.set_parallel(true)
+	if car_door_l_pivot:
+		tw_doors.tween_property(car_door_l_pivot, "rotation_degrees:y", -65.0, 0.7)
+	if car_door_r_pivot:
+		tw_doors.tween_property(car_door_r_pivot, "rotation_degrees:y", 65.0, 0.7)
+
+	standing_daksh.position = Vector3(1.15, 0.0, -7.4)
+	standing_daksh.visible = true
+	standing_shivam.position = Vector3(2.15, 0.0, -8.8)
+	standing_shivam.visible = true
+	reunion_walking = true
+
+	var daksh_goal = Vector3(-1.45, 0.0, -7.35)
+	var shivam_goal = Vector3(-1.65, 0.0, -8.45)
+	standing_daksh.rotation.y = atan2(daksh_goal.x - standing_daksh.position.x, daksh_goal.z - standing_daksh.position.z)
+	standing_shivam.rotation.y = atan2(shivam_goal.x - standing_shivam.position.x, shivam_goal.z - standing_shivam.position.z)
+
+	var tw_walk = create_tween()
+	tw_walk.set_parallel(true)
+	tw_walk.tween_property(standing_daksh, "position", daksh_goal, 1.85)
+	tw_walk.tween_property(standing_shivam, "position", shivam_goal, 2.05)
+
+	# Swing camera into a clean 5-friend wide circle shot showing Bus, Rescue Car & all 5 Guys!
+	var tw_c2 = create_tween()
+	tw_c2.set_parallel(true)
+	tw_c2.tween_property(player_root, "position", Vector3(-3.05, 0.0, -6.55), 1.6)
+	tw_c2.tween_property(player_root, "rotation:y", -PI * 0.38, 1.6)
+	tw_c2.tween_property(cam, "position", Vector3(0.25, 0.45, 3.6), 1.6)
+
+	await tw_walk.finished
+	reunion_walking = false
+	standing_daksh.rotation.y = atan2(-3.1 - standing_daksh.position.x, -7.3 - standing_daksh.position.z)
+	standing_shivam.rotation.y = atan2(-3.1 - standing_shivam.position.x, -7.6 - standing_shivam.position.z)
+	standing_sahil.rotation.y = atan2(daksh_goal.x - standing_sahil.position.x, daksh_goal.z - standing_sahil.position.z)
+	standing_aashu.rotation.y = atan2(shivam_goal.x - standing_aashu.position.x, shivam_goal.z - standing_aashu.position.z)
+
+	banner_label.text = "🤝 दक्ष और शिवम गाड़ी लेकर आ गए!! (5 DOST EK SAATH)"
+
+	_run_dialogue_sequence([
+		{
+			"speaker": "😎 दक्ष (DAKSH) — [गाड़ी से उतरकर मुस्कुराते हुए]",
+			"avatar": tex_avatar_daksh,
+			"color": Color(0.28, 0.95, 0.72),
+			"voice": "bj_reunion_daksh_1",
+			"text": "\"व्हाट्स अप गैंग! हमें भूल तो नहीं गए? अकेले ही निकल पड़े तीनों, हाँ? हमें बताया भी नहीं!\""
+		},
+		{
+			"speaker": "🎒 तू (YOU / खिलाड़ी) — [खुशी से हैरान होकर]",
+			"avatar": tex_avatar_player,
+			"color": Color(0.35, 0.95, 1.0),
+			"voice": "bj_reunion_player_1",
+			"text": "\"अरे भाई!! दक्ष और शिवम, तुम लोग यहाँ कैसे आ गए?! हमें बहुत खुशी हो रही है तुम्हें देखकर! पर तुम्हें ये सब कैसे पता चला?\""
+		},
+		{
+			"speaker": "👓 आशुतोष (AASHUTOSH)",
+			"avatar": tex_avatar_aashu,
+			"color": Color(0.45, 0.82, 1.0),
+			"voice": "bj_reunion_aashu_1",
+			"text": "\"अरे तुम दोनों शहर से बाहर थे और हमें पता नहीं था तुम कब तक आओगे... भाई अपना कृपाल बड़ी मुसीबत में है, पर तुम्हें ये कैसे पता चला और तुम यहाँ कैसे आए?\""
+		},
+		{
+			"speaker": "🕶️ शिवम (SHIVAM) — [समझाते हुए]",
+			"avatar": tex_avatar_shivam,
+			"color": Color(1.0, 0.68, 0.30),
+			"voice": "bj_reunion_shivam_1",
+			"text": "\"भाई हम अपनी टीम का ट्रैकर खोल रहे थे ऐसे ही मस्ती में, और जब हमने देखा कि कृपाल की लोकेशन दो दिन से भानगढ़ में शो हो रही थी—और आज तो उसकी लोकेशन ही शो नहीं हो रही है!\""
+		},
+		{
+			"speaker": "😎 दक्ष (DAKSH)",
+			"avatar": tex_avatar_daksh,
+			"color": Color(0.28, 0.95, 0.72),
+			"voice": "bj_reunion_daksh_2",
+			"text": "\"और तुम तीनों की भी लास्ट लोकेशन पुलिस स्टेशन की शो हो रही थी! तो हम समझ गए ज़रूर यहाँ कुछ न कुछ गड़बड़ है, तो हम तुरंत पानसेमल के लिए निकल गए!\""
+		},
+		{
+			"speaker": "🕶️ शिवम (SHIVAM)",
+			"avatar": tex_avatar_shivam,
+			"color": Color(1.0, 0.68, 0.30),
+			"voice": "bj_reunion_shivam_2",
+			"text": "\"आते ही सीधे कृपाल के घर गए और वहाँ उसकी मम्मी से पूछा कि एक्चुअली हुआ क्या है। फिर उन्होंने पूरी बात बताई—हम तो डर ही गए थे!\""
+		},
+		{
+			"speaker": "😎 दक्ष (DAKSH)",
+			"avatar": tex_avatar_daksh,
+			"color": Color(0.28, 0.95, 0.72),
+			"voice": "bj_reunion_daksh_3",
+			"text": "\"फिर उन्होंने बताया कि तुम तीनों बस से उसे ढूंढने गए हो! फिर हमने ट्रैकर निकाला और तुम्हारी लोकेशन देखने लगे...\""
+		},
+		{
+			"speaker": "🕶️ शिवम (SHIVAM)",
+			"avatar": tex_avatar_shivam,
+			"color": Color(1.0, 0.68, 0.30),
+			"voice": "bj_reunion_shivam_3",
+			"text": "\"फिर हमको तुम्हारी लोकेशन एक घंटे से जंगल के बीचों-बीच रुकी हुई दिखी! हमें लगा ज़रूर कोई बात है—तो बस फिर हमने अंकल-आंटी को ये बात बताई, उनसे गाड़ी की चाबी माँगी और निकल पड़े तुम्हारे पीछे!\""
+		},
+		{
+			"speaker": "🧢 साहिल (SAHIL) — [जोश से]",
+			"avatar": tex_avatar_sahil,
+			"color": Color(1.0, 0.85, 0.30),
+			"voice": "bj_reunion_sahil_final",
+			"text": "\"तुम दोनों सही वक्त पर आ गए भाई! अब हम पांचों साथ हैं—चलो गाड़ी में बैठते हैं और सीधे भानगढ़ चलते हैं!\""
+		}
 	], _finish_chapter)
 
 func _finish_chapter() -> void:
@@ -1996,6 +2350,16 @@ func _process(delta: float) -> void:
 	if friends_beacon and friends_beacon.visible:
 		friends_beacon.scale.x = 1.0 + sin(anim_time * 3.5) * 0.14
 		friends_beacon.scale.z = friends_beacon.scale.x
+
+	if car_driving_in:
+		for cwm in car_wheel_meshes:
+			cwm.rotate_x(-delta * 18.0)
+	if reunion_walking:
+		_animate_limbs(standing_daksh, anim_time, true)
+		_animate_limbs(standing_shivam, anim_time + 0.35, true)
+	elif current_phase == Phase.CAR_ARRIVAL_REUNION:
+		_animate_limbs(standing_daksh, anim_time, false)
+		_animate_limbs(standing_shivam, anim_time, false)
 
 	# Phase-specific updates
 	if current_phase in [Phase.BOARD_AND_DEPART, Phase.JUNGLE_DRIVE]:
