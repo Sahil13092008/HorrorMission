@@ -115,6 +115,10 @@ var daksh_car: Node3D
 var car_door_l_pivot: Node3D
 var car_door_r_pivot: Node3D
 var car_wheel_meshes: Array[MeshInstance3D] = []
+var car_seated_daksh: Node3D
+var car_seated_shivam: Node3D
+var car_dome_light: OmniLight3D
+var car_headlight_spots: Array[SpotLight3D] = []
 var car_driving_in: bool = false
 var reunion_walking: bool = false
 
@@ -129,6 +133,7 @@ var audio_engine: AudioStreamPlayer
 var audio_engine_start: AudioStreamPlayer
 var audio_horn: AudioStreamPlayer
 var audio_door: AudioStreamPlayer
+var audio_door_close: AudioStreamPlayer
 var audio_ambience: AudioStreamPlayer
 var audio_footstep: AudioStreamPlayer
 var audio_flicker: AudioStreamPlayer
@@ -263,6 +268,11 @@ func _setup_audio() -> void:
 	audio_door.stream = _load_audio_safe("res://audio/car_door_open.wav")
 	audio_door.volume_db = -2.0
 	a_root.add_child(audio_door)
+
+	audio_door_close = AudioStreamPlayer.new()
+	audio_door_close.stream = _load_audio_safe("res://audio/car_door_close.wav")
+	audio_door_close.volume_db = -2.0
+	a_root.add_child(audio_door_close)
 
 	audio_footstep = AudioStreamPlayer.new()
 	audio_footstep.stream = _load_audio_safe("res://audio/stone_footsteps.wav")
@@ -1248,118 +1258,391 @@ func _build_rescue_car() -> void:
 	daksh_car.visible = false
 	add_child(daksh_car)
 
-	var mat_car = _create_mat(Color(0.10, 0.20, 0.34), 0.28, 0.55)
-	var mat_trim = _create_mat(Color(0.08, 0.08, 0.10), 0.72)
-	var mat_glass = _create_mat(Color(0.12, 0.22, 0.32), 0.12, 0.2, Color.BLACK, 0.0, 0.42)
-	var mat_chrome = _create_mat(Color(0.84, 0.88, 0.92), 0.18, 0.90)
-	var mat_hl = _create_mat(Color(1.0, 0.96, 0.84), 0.1, 0.0, Color(1.0, 0.94, 0.76), 5.0)
-	var mat_tl = _create_mat(Color(0.95, 0.12, 0.10), 0.2, 0.0, Color(1.0, 0.15, 0.12), 2.5)
-	var mat_tire = _create_mat(Color(0.06, 0.06, 0.07), 0.9)
+	var mat_car = _create_mat(Color(0.08, 0.16, 0.28), 0.24, 0.65)
+	var mat_cladding = _create_mat(Color(0.07, 0.07, 0.08), 0.72, 0.15)
+	var mat_glass = _create_mat(Color(0.14, 0.24, 0.34), 0.08, 0.15, Color.BLACK, 0.0, 0.22)
+	var mat_chrome = _create_mat(Color(0.86, 0.89, 0.94), 0.16, 0.92)
+	var mat_seat_tan = _create_mat(Color(0.32, 0.18, 0.12), 0.62)
+	var mat_hl = _create_mat(Color(1.0, 0.97, 0.86), 0.1, 0.0, Color(1.0, 0.94, 0.78), 5.5)
+	var mat_fog = _create_mat(Color(1.0, 0.84, 0.45), 0.15, 0.0, Color(1.0, 0.80, 0.38), 3.2)
+	var mat_tl = _create_mat(Color(0.95, 0.12, 0.10), 0.2, 0.0, Color(1.0, 0.15, 0.12), 3.0)
+	var mat_tire = _create_mat(Color(0.055, 0.055, 0.065), 0.92)
+	var mat_dash = _create_mat(Color(0.12, 0.78, 0.56), 0.2, 0.0, Color(0.15, 0.92, 0.62), 2.2)
 
-	# Lower SUV Body Chassis & Hood (facing -Z)
-	var lower_body = CSGBox3D.new()
-	lower_body.size = Vector3(1.92, 0.72, 4.45)
-	lower_body.position = Vector3(0.0, 0.68, 0.0)
-	lower_body.material = mat_car
-	daksh_car.add_child(lower_body)
+	# --- 1. CHASSIS FLOOR PAN, HOOD, REAR CARGO & WHEEL ARCH CLADDING ---
+	# Interior cabin floor pan
+	var floor_pan = CSGBox3D.new()
+	floor_pan.size = Vector3(1.86, 0.12, 2.55)
+	floor_pan.position = Vector3(0.0, 0.34, 0.28)
+	floor_pan.material = mat_cladding
+	daksh_car.add_child(floor_pan)
 
-	var cabin_top = CSGBox3D.new()
-	cabin_top.size = Vector3(1.74, 0.62, 2.35)
-	cabin_top.position = Vector3(0.0, 1.32, 0.35)
-	cabin_top.material = mat_car
-	daksh_car.add_child(cabin_top)
+	# Sculpted Front Hood Engine Bay (Z: -2.28 .. -0.96)
+	var engine_bay = CSGBox3D.new()
+	engine_bay.size = Vector3(1.90, 0.66, 1.32)
+	engine_bay.position = Vector3(0.0, 0.69, -1.62)
+	engine_bay.material = mat_car
+	daksh_car.add_child(engine_bay)
 
+	var hood_crest = CSGBox3D.new()
+	hood_crest.size = Vector3(1.12, 0.07, 1.18)
+	hood_crest.position = Vector3(0.0, 1.04, -1.60)
+	hood_crest.material = mat_car
+	daksh_car.add_child(hood_crest)
+
+	# Rear Cargo Trunk / Tailgate Bay (Z: +0.62 .. +2.24)
+	var rear_cargo = CSGBox3D.new()
+	rear_cargo.size = Vector3(1.92, 0.70, 1.62)
+	rear_cargo.position = Vector3(0.0, 0.70, 1.43)
+	rear_cargo.material = mat_car
+	daksh_car.add_child(rear_cargo)
+
+	# Door Sill Rockers + Chrome Running Footboards (Left & Right)
+	for sx in [-1.0, 1.0]:
+		var footboard = CSGBox3D.new()
+		footboard.size = Vector3(0.18, 0.06, 2.25)
+		footboard.position = Vector3(sx * 1.02, 0.32, 0.20)
+		footboard.material = mat_chrome
+		daksh_car.add_child(footboard)
+
+		var rear_quarter = CSGBox3D.new()
+		rear_quarter.size = Vector3(0.08, 0.56, 1.45)
+		rear_quarter.position = Vector3(sx * 0.90, 1.28, 1.46)
+		rear_quarter.material = mat_car
+		daksh_car.add_child(rear_quarter)
+
+		# Rear Quarter Side Glass
+		var q_win = CSGBox3D.new()
+		q_win.size = Vector3(0.10, 0.38, 0.98)
+		q_win.position = Vector3(sx * 0.90, 1.32, 1.44)
+		q_win.material = mat_glass
+		daksh_car.add_child(q_win)
+
+		# Front & Rear Flared Wheel Arch Fenders
+		for wz in [-1.42, 1.38]:
+			var arch = CSGBox3D.new()
+			arch.size = Vector3(0.14, 0.24, 0.88)
+			arch.position = Vector3(sx * 0.96, 0.68, wz)
+			arch.material = mat_cladding
+			daksh_car.add_child(arch)
+
+	# --- 2. ROOF, EXPEDITION RACK, OFF-ROAD LED LIGHT BAR & WINDSHIELDS ---
+	var roof = CSGBox3D.new()
+	roof.size = Vector3(1.78, 0.09, 2.75)
+	roof.position = Vector3(0.0, 1.60, 0.56)
+	roof.material = mat_car
+	daksh_car.add_child(roof)
+
+	# A-Pillars & B-Pillars & C-Pillars
+	for sx in [-0.86, 0.86]:
+		var a_pil = CSGBox3D.new()
+		a_pil.size = Vector3(0.08, 0.64, 0.08)
+		a_pil.position = Vector3(sx, 1.30, -0.82)
+		a_pil.rotation_degrees = Vector3(-28.0, 0.0, 0.0)
+		a_pil.material = mat_cladding
+		daksh_car.add_child(a_pil)
+
+		var b_pil = CSGBox3D.new()
+		b_pil.size = Vector3(0.09, 0.62, 0.11)
+		b_pil.position = Vector3(sx * 1.05, 1.29, 0.56)
+		b_pil.material = mat_cladding
+		daksh_car.add_child(b_pil)
+
+		var roof_rail = CSGCylinder3D.new()
+		roof_rail.radius = 0.025
+		roof_rail.height = 2.45
+		roof_rail.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		roof_rail.position = Vector3(sx * 0.84, 1.68, 0.60)
+		roof_rail.material = mat_chrome
+		daksh_car.add_child(roof_rail)
+
+	# Off-Road Roof Light Bar (glowing forward!)
+	var lightbar_housing = CSGBox3D.new()
+	lightbar_housing.size = Vector3(1.36, 0.08, 0.10)
+	lightbar_housing.position = Vector3(0.0, 1.68, -0.68)
+	lightbar_housing.material = mat_cladding
+	daksh_car.add_child(lightbar_housing)
+
+	var lightbar_led = CSGBox3D.new()
+	lightbar_led.size = Vector3(1.24, 0.05, 0.04)
+	lightbar_led.position = Vector3(0.0, 1.68, -0.73)
+	lightbar_led.material = mat_hl
+	daksh_car.add_child(lightbar_led)
+
+	# Angled Windshield + Wipers + Rear Tailgate Glass + Spare Tire
 	var windshield = CSGBox3D.new()
-	windshield.size = Vector3(1.62, 0.56, 0.08)
-	windshield.position = Vector3(0.0, 1.28, -0.84)
+	windshield.size = Vector3(1.66, 0.60, 0.05)
+	windshield.position = Vector3(0.0, 1.29, -0.84)
 	windshield.rotation_degrees = Vector3(-28.0, 0.0, 0.0)
 	windshield.material = mat_glass
 	daksh_car.add_child(windshield)
 
 	var rear_glass = CSGBox3D.new()
-	rear_glass.size = Vector3(1.58, 0.50, 0.08)
-	rear_glass.position = Vector3(0.0, 1.30, 1.54)
-	rear_glass.rotation_degrees = Vector3(22.0, 0.0, 0.0)
+	rear_glass.size = Vector3(1.56, 0.48, 0.06)
+	rear_glass.position = Vector3(0.0, 1.32, 2.20)
 	rear_glass.material = mat_glass
 	daksh_car.add_child(rear_glass)
 
-	for sx in [-0.88, 0.88]:
-		var side_win = CSGBox3D.new()
-		side_win.size = Vector3(0.04, 0.46, 2.05)
-		side_win.position = Vector3(sx, 1.30, 0.35)
-		side_win.material = mat_glass
-		daksh_car.add_child(side_win)
+	var spare_tire = CSGCylinder3D.new()
+	spare_tire.radius = 0.34
+	spare_tire.height = 0.22
+	spare_tire.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	spare_tire.position = Vector3(0.0, 0.90, 2.34)
+	spare_tire.material = mat_tire
+	daksh_car.add_child(spare_tire)
 
-	# Hinged Opening Left & Right Front Doors!
+	var spare_hub = CSGCylinder3D.new()
+	spare_hub.radius = 0.20
+	spare_hub.height = 0.24
+	spare_hub.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	spare_hub.position = Vector3(0.0, 0.90, 2.34)
+	spare_hub.material = mat_chrome
+	daksh_car.add_child(spare_hub)
+
+	# --- 3. INTERIOR CABIN: DASHBOARD, STEERING, SEATS & SEATED DAKSH + SHIVAM ---
+	var dash = CSGBox3D.new()
+	dash.size = Vector3(1.74, 0.38, 0.42)
+	dash.position = Vector3(0.0, 0.78, -0.78)
+	dash.material = mat_cladding
+	daksh_car.add_child(dash)
+
+	var cluster = CSGBox3D.new()
+	cluster.size = Vector3(0.36, 0.14, 0.05)
+	cluster.position = Vector3(0.44, 0.94, -0.60)
+	cluster.material = mat_dash
+	daksh_car.add_child(cluster)
+
+	var steer = CSGCylinder3D.new()
+	steer.radius = 0.18
+	steer.height = 0.03
+	steer.rotation_degrees = Vector3(62.0, 0.0, 0.0)
+	steer.position = Vector3(0.44, 0.92, -0.50)
+	steer.material = mat_cladding
+	daksh_car.add_child(steer)
+
+	var console = CSGBox3D.new()
+	console.size = Vector3(0.24, 0.28, 0.95)
+	console.position = Vector3(0.0, 0.50, -0.18)
+	console.material = mat_cladding
+	daksh_car.add_child(console)
+
+	# 2 Front Bucket Seats + Rear Bench Seat
+	for sx in [-0.44, 0.44]:
+		var s_base = CSGBox3D.new()
+		s_base.size = Vector3(0.46, 0.14, 0.46)
+		s_base.position = Vector3(sx, 0.54, -0.16)
+		s_base.material = mat_seat_tan
+		daksh_car.add_child(s_base)
+
+		var s_back = CSGBox3D.new()
+		s_back.size = Vector3(0.44, 0.60, 0.12)
+		s_back.position = Vector3(sx, 0.86, 0.06)
+		s_back.rotation_degrees = Vector3(-10.0, 0.0, 0.0)
+		s_back.material = mat_seat_tan
+		daksh_car.add_child(s_back)
+
+	var r_bench = CSGBox3D.new()
+	r_bench.size = Vector3(1.48, 0.16, 0.48)
+	r_bench.position = Vector3(0.0, 0.54, 0.88)
+	r_bench.material = mat_seat_tan
+	daksh_car.add_child(r_bench)
+
+	var r_back = CSGBox3D.new()
+	r_back.size = Vector3(1.48, 0.56, 0.14)
+	r_back.position = Vector3(0.0, 0.84, 1.12)
+	r_back.material = mat_seat_tan
+	daksh_car.add_child(r_back)
+
+	# Seated Daksh (Driver Right Seat +0.44) & Shivam (Passenger Left Seat -0.44) inside car!
+	car_seated_daksh = _build_person_model("daksh", true)
+	car_seated_daksh.scale = Vector3(0.90, 0.90, 0.90)
+	car_seated_daksh.position = Vector3(0.44, 0.18, -0.16)
+	car_seated_daksh.rotation.y = PI
+	daksh_car.add_child(car_seated_daksh)
+
+	car_seated_shivam = _build_person_model("shivam", true)
+	car_seated_shivam.scale = Vector3(0.90, 0.90, 0.90)
+	car_seated_shivam.position = Vector3(-0.44, 0.18, -0.16)
+	car_seated_shivam.rotation.y = PI
+	daksh_car.add_child(car_seated_shivam)
+
+	# --- 4. DETAILED FRAMED GLASS OPENING DOORS (WITH MIRRORS & HANDLES) ---
 	car_door_l_pivot = Node3D.new()
-	car_door_l_pivot.position = Vector3(-0.96, 0.68, -0.58)
+	car_door_l_pivot.position = Vector3(-0.94, 0.36, -0.78)
 	daksh_car.add_child(car_door_l_pivot)
-	var cdl = CSGBox3D.new()
-	cdl.size = Vector3(0.06, 0.68, 0.96)
-	cdl.position = Vector3(0.0, 0.0, 0.48)
-	cdl.material = mat_car
-	car_door_l_pivot.add_child(cdl)
+	_populate_car_door(car_door_l_pivot, -1.0, mat_car, mat_cladding, mat_glass, mat_chrome)
 
 	car_door_r_pivot = Node3D.new()
-	car_door_r_pivot.position = Vector3(0.96, 0.68, -0.58)
+	car_door_r_pivot.position = Vector3(0.94, 0.36, -0.78)
 	daksh_car.add_child(car_door_r_pivot)
-	var cdr = CSGBox3D.new()
-	cdr.size = Vector3(0.06, 0.68, 0.96)
-	cdr.position = Vector3(0.0, 0.0, 0.48)
-	cdr.material = mat_car
-	car_door_r_pivot.add_child(cdr)
+	_populate_car_door(car_door_r_pivot, 1.0, mat_car, mat_cladding, mat_glass, mat_chrome)
 
-	# Bumpers, Grille, Plate & Headlight Beams
-	var grille = CSGBox3D.new()
-	grille.size = Vector3(1.18, 0.28, 0.08)
-	grille.position = Vector3(0.0, 0.72, -2.24)
-	grille.material = mat_trim
-	daksh_car.add_child(grille)
+	# --- 5. FRONT GRILLE, BUMPERS, SKID PLATE, NUMBER PLATE, LIGHTS & ALLOY WHEELS ---
+	var f_bumper = CSGBox3D.new()
+	f_bumper.size = Vector3(1.96, 0.24, 0.24)
+	f_bumper.position = Vector3(0.0, 0.42, -2.26)
+	f_bumper.material = mat_cladding
+	daksh_car.add_child(f_bumper)
 
-	for bx in [-0.72, 0.72]:
+	var skid_plate = CSGBox3D.new()
+	skid_plate.size = Vector3(1.18, 0.14, 0.08)
+	skid_plate.position = Vector3(0.0, 0.35, -2.35)
+	skid_plate.material = mat_chrome
+	daksh_car.add_child(skid_plate)
+
+	var plate_bg = CSGBox3D.new()
+	plate_bg.size = Vector3(0.54, 0.14, 0.04)
+	plate_bg.position = Vector3(0.0, 0.46, -2.38)
+	plate_bg.material = _create_mat(Color(0.96, 0.96, 0.94), 0.4)
+	daksh_car.add_child(plate_bg)
+
+	var plate_lbl = Label3D.new()
+	plate_lbl.text = "MP-46 CR 0707"
+	plate_lbl.font_size = 11
+	plate_lbl.modulate = Color(0.05, 0.05, 0.08)
+	plate_lbl.position = Vector3(0.0, 0.46, -2.41)
+	plate_lbl.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	daksh_car.add_child(plate_lbl)
+
+	# Chrome Vertical Slat Grille
+	var grille_bg = CSGBox3D.new()
+	grille_bg.size = Vector3(1.16, 0.32, 0.06)
+	grille_bg.position = Vector3(0.0, 0.78, -2.28)
+	grille_bg.material = mat_cladding
+	daksh_car.add_child(grille_bg)
+
+	for gx in [-0.46, -0.28, -0.10, 0.10, 0.28, 0.46]:
+		var slat = CSGBox3D.new()
+		slat.size = Vector3(0.05, 0.28, 0.08)
+		slat.position = Vector3(gx, 0.78, -2.29)
+		slat.material = mat_chrome
+		daksh_car.add_child(slat)
+
+	car_headlight_spots.clear()
+	for bx in [-0.74, 0.74]:
+		# Projector Headlight Housing
 		var hl = CSGBox3D.new()
-		hl.size = Vector3(0.32, 0.16, 0.08)
-		hl.position = Vector3(bx, 0.74, -2.24)
+		hl.size = Vector3(0.32, 0.18, 0.08)
+		hl.position = Vector3(bx, 0.80, -2.28)
 		hl.material = mat_hl
 		daksh_car.add_child(hl)
+
+		# Bumper Fog Lamp
+		var fog = CSGCylinder3D.new()
+		fog.radius = 0.075
+		fog.height = 0.06
+		fog.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		fog.position = Vector3(bx, 0.46, -2.35)
+		fog.material = mat_fog
+		daksh_car.add_child(fog)
 
 		var spot = SpotLight3D.new()
 		spot.light_color = Color(0.96, 0.98, 1.0)
 		spot.light_energy = 10.5
 		spot.spot_range = 48.0
 		spot.spot_angle = 36.0
-		spot.position = Vector3(bx, 0.78, -2.30)
+		spot.position = Vector3(bx, 0.80, -2.34)
 		spot.rotation_degrees = Vector3(-5.0, 0.0, 0.0)
 		daksh_car.add_child(spot)
+		car_headlight_spots.append(spot)
 
 		var tl = CSGBox3D.new()
-		tl.size = Vector3(0.34, 0.15, 0.08)
-		tl.position = Vector3(bx, 0.78, 2.24)
+		tl.size = Vector3(0.34, 0.16, 0.08)
+		tl.position = Vector3(bx, 0.86, 2.24)
 		tl.material = mat_tl
 		daksh_car.add_child(tl)
 
-	# 4 Wheels
-	for wx in [-0.90, 0.90]:
-		for wz in [-1.38, 1.38]:
-			var wm = MeshInstance3D.new()
+	# 4 Multi-Spoke Alloy Wheels
+	car_wheel_meshes.clear()
+	for wx in [-0.94, 0.94]:
+		for wz in [-1.42, 1.38]:
+			var w_root = MeshInstance3D.new()
 			var cyl = CylinderMesh.new()
-			cyl.top_radius = 0.36
-			cyl.bottom_radius = 0.36
-			cyl.height = 0.22
-			wm.mesh = cyl
-			wm.position = Vector3(wx, 0.36, wz)
-			wm.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-			wm.material_override = mat_tire
-			daksh_car.add_child(wm)
-			car_wheel_meshes.append(wm)
+			cyl.top_radius = 0.37
+			cyl.bottom_radius = 0.37
+			cyl.height = 0.24
+			w_root.mesh = cyl
+			w_root.position = Vector3(wx, 0.37, wz)
+			w_root.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+			w_root.material_override = mat_tire
+			daksh_car.add_child(w_root)
 
-	# Interior warm courtesy dome light
-	var dome = OmniLight3D.new()
-	dome.light_color = Color(1.0, 0.88, 0.65)
-	dome.light_energy = 1.6
-	dome.omni_range = 4.2
-	dome.position = Vector3(0.0, 1.35, 0.2)
-	daksh_car.add_child(dome)
+			var rim = CSGCylinder3D.new()
+			rim.radius = 0.22
+			rim.height = 0.26
+			rim.material = mat_chrome
+			w_root.add_child(rim)
+
+			var cap = CSGCylinder3D.new()
+			cap.radius = 0.08
+			cap.height = 0.28
+			cap.material = mat_cladding
+			w_root.add_child(cap)
+			car_wheel_meshes.append(w_root)
+
+	# Interior Warm Courtesy Dome Light (brightens when doors open!)
+	car_dome_light = OmniLight3D.new()
+	car_dome_light.light_color = Color(1.0, 0.88, 0.65)
+	car_dome_light.light_energy = 0.9
+	car_dome_light.omni_range = 4.6
+	car_dome_light.position = Vector3(0.0, 1.44, 0.15)
+	daksh_car.add_child(car_dome_light)
+
+func _populate_car_door(pivot: Node3D, side_sign: float, mat_car: Material, mat_trim: Material, mat_glass: Material, mat_chrome: Material) -> void:
+	# Pivot sits at front A-pillar edge (Z = -0.78); door extends backward to Z = +0.52 (len 1.30m)
+	var d_len = 1.30
+	var cz = d_len * 0.5
+
+	var lower_panel = CSGBox3D.new()
+	lower_panel.size = Vector3(0.07, 0.64, d_len)
+	lower_panel.position = Vector3(0.0, 0.34, cz)
+	lower_panel.material = mat_car
+	pivot.add_child(lower_panel)
+
+	var inner_card = CSGBox3D.new()
+	inner_card.size = Vector3(0.04, 0.56, d_len - 0.08)
+	inner_card.position = Vector3(-side_sign * 0.03, 0.34, cz)
+	inner_card.material = mat_trim
+	pivot.add_child(inner_card)
+
+	# Upper Window Frame + Glass Pane
+	var top_rail = CSGBox3D.new()
+	top_rail.size = Vector3(0.06, 0.06, d_len - 0.10)
+	top_rail.position = Vector3(0.0, 1.18, cz + 0.04)
+	top_rail.material = mat_trim
+	pivot.add_child(top_rail)
+
+	var rear_stile = CSGBox3D.new()
+	rear_stile.size = Vector3(0.06, 0.54, 0.07)
+	rear_stile.position = Vector3(0.0, 0.92, d_len - 0.04)
+	rear_stile.material = mat_trim
+	pivot.add_child(rear_stile)
+
+	var win_glass = CSGBox3D.new()
+	win_glass.size = Vector3(0.025, 0.50, d_len - 0.16)
+	win_glass.position = Vector3(0.0, 0.92, cz + 0.02)
+	win_glass.material = mat_glass
+	pivot.add_child(win_glass)
+
+	# Silver Exterior Door Handle
+	var handle = CSGBox3D.new()
+	handle.size = Vector3(0.05, 0.045, 0.16)
+	handle.position = Vector3(side_sign * 0.045, 0.54, d_len - 0.22)
+	handle.material = mat_chrome
+	pivot.add_child(handle)
+
+	# Side-View Wing Mirror
+	var stalk = CSGBox3D.new()
+	stalk.size = Vector3(0.14, 0.04, 0.05)
+	stalk.position = Vector3(side_sign * 0.08, 0.72, 0.16)
+	stalk.material = mat_trim
+	pivot.add_child(stalk)
+
+	var mirror_cap = CSGBox3D.new()
+	mirror_cap.size = Vector3(0.14, 0.11, 0.08)
+	mirror_cap.position = Vector3(side_sign * 0.17, 0.74, 0.16)
+	mirror_cap.material = mat_car
+	pivot.add_child(mirror_cap)
 
 func _make_friend_avatar_tex(border_col: Color, shirt_col: Color, has_glasses: bool) -> ImageTexture:
 	var sz = 96
@@ -2037,11 +2320,19 @@ func _start_car_arrival_and_reunion() -> void:
 	banner_label.text = "🚗 अरे?! पीछे से तेज़ हेडलाइट वाली गाड़ी कौन लेकर आ रहा है?!"
 	status_badge_lbl.text = "🎬 REUNION"
 
-	# Show car approaching from far behind broken bus!
+	# --- 1. APPROACH & COMPLETE BRAKING STOP ---
+	# Show car approaching from far behind broken bus with Daksh & Shivam seated inside!
 	if daksh_car:
 		daksh_car.visible = true
 		daksh_car.position = Vector3(2.45, 0.0, 52.0)
-		daksh_car.rotation_degrees.y = 0.0
+		daksh_car.rotation_degrees = Vector3.ZERO
+	if car_seated_daksh: car_seated_daksh.visible = true
+	if car_seated_shivam: car_seated_shivam.visible = true
+	if car_door_l_pivot: car_door_l_pivot.rotation_degrees.y = 0.0
+	if car_door_r_pivot: car_door_r_pivot.rotation_degrees.y = 0.0
+	if car_dome_light: car_dome_light.light_energy = 0.9
+	for sp in car_headlight_spots:
+		sp.light_energy = 10.5
 	car_driving_in = true
 
 	if audio_engine and audio_engine.stream:
@@ -2059,55 +2350,114 @@ func _start_car_arrival_and_reunion() -> void:
 	standing_sahil.rotation.y = atan2(2.45 - standing_sahil.position.x, -7.0 - standing_sahil.position.z)
 	standing_aashu.rotation.y = atan2(2.45 - standing_aashu.position.x, -7.0 - standing_aashu.position.z)
 
-	_show_toast("🚗 पीछे घने जंगल से तेज़ हेडलाइट चमकती हुई एक कार आ रही है!!", 3.5)
+	_show_toast("🚗 पीछे घने जंगल से तेज़ हेडलाइट चमकती हुई एक SUV आ रही है!!", 3.5)
 
-	# Drive car smoothly past the smoking bus & stop beside the friends
+	# Drive SUV smoothly past the smoking bus & brake to a full stop beside the friends
 	var tw_car = create_tween()
-	tw_car.tween_property(daksh_car, "position", Vector3(2.35, 0.0, -7.2), 3.4).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw_car.parallel().tween_property(daksh_car, "rotation_degrees:y", 22.0, 3.4)
+	tw_car.tween_property(daksh_car, "position", Vector3(2.35, 0.0, -7.0), 3.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw_car.parallel().tween_property(daksh_car, "rotation_degrees:y", 20.0, 3.6)
 	await tw_car.finished
 
+	# Realistic brake suspension dip & settle -> engine stops completely!
 	car_driving_in = false
+	var tw_dip = create_tween()
+	tw_dip.tween_property(daksh_car, "rotation_degrees:x", 1.8, 0.18).set_trans(Tween.TRANS_SINE)
+	tw_dip.tween_property(daksh_car, "rotation_degrees:x", 0.0, 0.30).set_trans(Tween.TRANS_SINE)
 	if audio_engine:
-		audio_engine.stop()
-	if audio_horn and audio_horn.stream:
-		audio_horn.play()
-	await get_tree().create_timer(0.45).timeout
+		var tw_eng = create_tween()
+		tw_eng.tween_property(audio_engine, "pitch_scale", 0.45, 0.5)
+		tw_eng.tween_callback(func(): audio_engine.stop())
+	await tw_dip.finished
 
-	# Swing both front car doors open + Daksh & Shivam hop out and walk over!
+	# --- 2. CAR COMPLETELY STOPPED: ENGINE OFF -> LIGHTS DIM -> UNLOCK -> DOORS OPEN ---
+	await get_tree().create_timer(0.45).timeout
+	_play_click(1.45) # Central door unlock click!
+	if car_dome_light:
+		car_dome_light.light_energy = 2.8
+	for sp in car_headlight_spots:
+		sp.light_energy = 5.5
+
+	# Smoothly frame the stationary SUV doors as they swing open
+	var tw_frame_car = create_tween()
+	tw_frame_car.set_parallel(true)
+	tw_frame_car.tween_property(player_root, "position", Vector3(-1.85, 0.0, -6.2), 0.9)
+	tw_frame_car.tween_property(player_root, "rotation:y", -PI * 0.56, 0.9)
+	tw_frame_car.tween_property(cam, "position", Vector3(0.35, 0.50, 3.4), 0.9)
+
+	await get_tree().create_timer(0.35).timeout
 	if audio_door and audio_door.stream:
 		audio_door.play()
 	var tw_doors = create_tween()
 	tw_doors.set_parallel(true)
 	if car_door_l_pivot:
-		tw_doors.tween_property(car_door_l_pivot, "rotation_degrees:y", -65.0, 0.7)
+		tw_doors.tween_property(car_door_l_pivot, "rotation_degrees:y", -68.0, 0.85).set_trans(Tween.TRANS_SINE)
 	if car_door_r_pivot:
-		tw_doors.tween_property(car_door_r_pivot, "rotation_degrees:y", 65.0, 0.7)
+		tw_doors.tween_property(car_door_r_pivot, "rotation_degrees:y", 68.0, 0.85).set_trans(Tween.TRANS_SINE)
+	await tw_doors.finished
 
-	standing_daksh.position = Vector3(1.15, 0.0, -7.4)
+	# --- 3. DAKSH & SHIVAM PHYSICALLY STEP OUT OF OPEN DOORS ONTO THE ROAD ---
+	await get_tree().create_timer(0.25).timeout
+	if car_seated_daksh: car_seated_daksh.visible = false
+	if car_seated_shivam: car_seated_shivam.visible = false
+
+	var daksh_sill := daksh_car.to_global(Vector3(1.18, 0.24, -0.15))
+	var daksh_road := daksh_car.to_global(Vector3(1.52, 0.0, -0.15))
+	var shivam_sill := daksh_car.to_global(Vector3(-1.18, 0.24, -0.15))
+	var shivam_road := daksh_car.to_global(Vector3(-1.52, 0.0, -0.15))
+
+	standing_daksh.position = daksh_sill
+	standing_daksh.rotation.y = atan2(daksh_road.x - daksh_sill.x, daksh_road.z - daksh_sill.z)
 	standing_daksh.visible = true
-	standing_shivam.position = Vector3(2.15, 0.0, -8.8)
+
+	standing_shivam.position = shivam_sill
+	standing_shivam.rotation.y = atan2(shivam_road.x - shivam_sill.x, shivam_road.z - shivam_sill.z)
 	standing_shivam.visible = true
 	reunion_walking = true
 
+	var tw_step_out = create_tween()
+	tw_step_out.set_parallel(true)
+	tw_step_out.tween_property(standing_daksh, "position", daksh_road, 0.65).set_trans(Tween.TRANS_SINE)
+	tw_step_out.tween_property(standing_shivam, "position", shivam_road, 0.65).set_trans(Tween.TRANS_SINE)
+	await tw_step_out.finished
+
+	# Close SUV doors behind them cleanly!
+	if audio_door_close and audio_door_close.stream:
+		audio_door_close.play()
+	var tw_close = create_tween()
+	tw_close.set_parallel(true)
+	if car_door_l_pivot:
+		tw_close.tween_property(car_door_l_pivot, "rotation_degrees:y", 0.0, 0.55)
+	if car_door_r_pivot:
+		tw_close.tween_property(car_door_r_pivot, "rotation_degrees:y", 0.0, 0.55)
+	if car_dome_light:
+		car_dome_light.light_energy = 1.0
+
+	# --- 4. WALK ENERGETICALLY AROUND SUV & MEET THE 3 FRIENDS ---
+	var daksh_bumper_wp := daksh_car.to_global(Vector3(0.85, 0.0, -2.65))
 	var daksh_goal = Vector3(-1.45, 0.0, -7.35)
 	var shivam_goal = Vector3(-1.65, 0.0, -8.45)
-	standing_daksh.rotation.y = atan2(daksh_goal.x - standing_daksh.position.x, daksh_goal.z - standing_daksh.position.z)
+
+	standing_daksh.rotation.y = atan2(daksh_bumper_wp.x - standing_daksh.position.x, daksh_bumper_wp.z - standing_daksh.position.z)
 	standing_shivam.rotation.y = atan2(shivam_goal.x - standing_shivam.position.x, shivam_goal.z - standing_shivam.position.z)
 
-	var tw_walk = create_tween()
-	tw_walk.set_parallel(true)
-	tw_walk.tween_property(standing_daksh, "position", daksh_goal, 1.85)
-	tw_walk.tween_property(standing_shivam, "position", shivam_goal, 2.05)
+	var tw_walk_s = create_tween()
+	tw_walk_s.tween_property(standing_shivam, "position", shivam_goal, 1.85)
 
-	# Swing camera into a clean 5-friend wide circle shot showing Bus, Rescue Car & all 5 Guys!
+	var tw_walk_d = create_tween()
+	tw_walk_d.tween_property(standing_daksh, "position", daksh_bumper_wp, 0.95)
+	tw_walk_d.tween_callback(func():
+		standing_daksh.rotation.y = atan2(daksh_goal.x - standing_daksh.position.x, daksh_goal.z - standing_daksh.position.z)
+	)
+	tw_walk_d.tween_property(standing_daksh, "position", daksh_goal, 1.25)
+
+	# Swing camera into a clean 5-friend wide circle shot showing Bus, Rescue SUV & all 5 Guys!
 	var tw_c2 = create_tween()
 	tw_c2.set_parallel(true)
 	tw_c2.tween_property(player_root, "position", Vector3(-3.05, 0.0, -6.55), 1.6)
 	tw_c2.tween_property(player_root, "rotation:y", -PI * 0.38, 1.6)
 	tw_c2.tween_property(cam, "position", Vector3(0.25, 0.45, 3.6), 1.6)
 
-	await tw_walk.finished
+	await tw_walk_d.finished
 	reunion_walking = false
 	standing_daksh.rotation.y = atan2(-3.1 - standing_daksh.position.x, -7.3 - standing_daksh.position.z)
 	standing_shivam.rotation.y = atan2(-3.1 - standing_shivam.position.x, -7.6 - standing_shivam.position.z)
