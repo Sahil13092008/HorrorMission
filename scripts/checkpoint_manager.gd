@@ -105,6 +105,14 @@ const CHAPTERS = [
 		"title": "Pansemal Bus Stand & ₹3,000 Puzzle",
 		"sub": "स्कूल में साइकिल पार्क कर बैग उठाना, भानगढ़ बस ढूंढना और ₹3,000 पज़ल",
 		"scene": "res://scenes/bus_stand.tscn"
+	},
+	{
+		"num": "9",
+		"icon": "🚍",
+		"id": "bus_journey",
+		"title": "Bus Journey & Jungle Breakdown",
+		"sub": "बस में बैठकर जंगल के रास्ते सफ़र, बीच रास्ते में बस खराब व नीचे उतरना",
+		"scene": "res://scenes/bus_journey.tscn"
 	}
 ]
 

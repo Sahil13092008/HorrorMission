@@ -1,0 +1,2161 @@
+extends Node3D
+
+# ==============================================================
+# BUS_JOURNEY.GD — CHAPTER 9
+# 1. Detailed Bhangarh / Alwar Express Bus Interior & Exterior
+#    - Custom bi-fold glass/steel Bus Door + 3-step stairwell + handrails
+#    - Multi-bay barred sliding Bus Windows + curtains + luggage racks
+#    - Properly seated 3 Friends (Player, Sahil, Aashutosh) + Driver + 7 Passengers
+# 2. Night Jungle Highway Drive (Dense forest rushing past every window)
+# 3. Mid-Jungle Bus Breakdown (Engine sputter, open hood + smoke, hazard lights)
+# 4. Interactive Disembark & Exploration (Walk down aisle, exit door onto dark forest road,
+#    talk to Driver & Passengers, gather with Sahil & Aashutosh -> Cliffhanger)
+# ==============================================================
+
+enum Phase {
+	BOARD_AND_DEPART,
+	JUNGLE_DRIVE,
+	BREAKDOWN_EVENT,
+	DISEMBARK_AND_EXPLORE,
+	STUCK_CONVO,
+	MISSION_COMPLETE
+}
+
+var current_phase: Phase = Phase.BOARD_AND_DEPART
+
+# --- CONSTANTS & BUS METRICS ---
+const BUS_FLOOR_Y: float = 1.08
+const DOOR_Z_MIN: float = -4.55
+const DOOR_Z_MAX: float = -3.45
+const ROAD_WALK_BOUNDS := Rect2(-7.2, -18.5, 14.4, 30.0)
+const BUS_OUTSIDE_COLLIDER := Rect2(-1.38, -5.55, 2.76, 11.1)
+
+const WALK_SPEED: float = 4.2
+const SPRINT_SPEED: float = 6.5
+
+# Camera / View state
+var seat_view_fp: bool = true
+var look_yaw: float = 0.0
+var look_pitch: float = -0.05
+var is_dragging_look: bool = false
+var drag_touch_id: int = -1
+
+# Drive state
+var bus_speed: float = 0.0
+var target_bus_speed: float = 21.0
+var drive_elapsed: float = 0.0
+var anim_time: float = 0.0
+var drive_dialog_step: int = 0
+var is_broken_down: bool = false
+var hazard_timer: float = 0.0
+var hazard_on: bool = false
+
+# Exploration state (after breakdown)
+var player_pos: Vector3 = Vector3(0.0, BUS_FLOOR_Y, -0.2)
+var player_yaw: float = 0.0
+var is_first_person: bool = false
+var flashlight_on: bool = true
+var talked_driver: bool = false
+var talked_passenger: bool = false
+var checked_engine: bool = false
+var player_exited_bus: bool = false
+var active_interact_id: String = ""
+
+# Dialogue state
+var active_dialogues: Array[Dictionary] = []
+var dialogue_idx: int = 0
+var can_advance_dialogue: bool = false
+var dialogue_done_callback: Callable
+
+# --- 3D NODES ---
+var world_env: WorldEnvironment
+var moon_light: DirectionalLight3D
+var bus_root: Node3D
+var bus_body: Node3D
+var door_leaf_f: Node3D
+var door_leaf_r: Node3D
+var hood_pivot: Node3D
+var steering_wheel: Node3D
+var wheel_meshes: Array[MeshInstance3D] = []
+var interior_lights: Array[OmniLight3D] = []
+var headlight_spots: Array[SpotLight3D] = []
+var hazard_meshes: Array[CSGBox3D] = []
+var hazard_lights: Array[OmniLight3D] = []
+var smoke_puffs: Array[Dictionary] = []
+var step_courtesy_light: OmniLight3D
+
+var jungle_chunks: Array[Node3D] = []
+const CHUNK_COUNT: int = 16
+const CHUNK_LEN: float = 12.0
+
+var cam_pivot: Node3D
+var cam: Camera3D
+var player_root: Node3D
+var player_visual: Node3D
+var player_flashlight: SpotLight3D
+
+# Seated vs Standing character pools
+var seated_sahil: Node3D
+var seated_aashu: Node3D
+var seated_player: Node3D
+var seated_driver: Node3D
+var seated_passengers: Array[Node3D] = []
+
+var standing_sahil: Node3D
+var standing_aashu: Node3D
+var standing_driver: Node3D
+var standing_passengers: Array[Node3D] = []
+var friends_beacon: CSGCylinder3D
+
+# Hotspot positions outside bus
+var pos_driver_out := Vector3(0.95, 0.0, -6.20)
+var pos_hood_out := Vector3(-0.45, 0.0, -5.70)
+var pos_passengers_out := Vector3(-3.35, 0.0, -1.55)
+var pos_friends_gather := Vector3(-3.15, 0.0, -7.85)
+
+# --- AUDIO ---
+var audio_engine: AudioStreamPlayer
+var audio_engine_start: AudioStreamPlayer
+var audio_horn: AudioStreamPlayer
+var audio_door: AudioStreamPlayer
+var audio_ambience: AudioStreamPlayer
+var audio_footstep: AudioStreamPlayer
+var audio_flicker: AudioStreamPlayer
+var audio_power_cut: AudioStreamPlayer
+var audio_click: AudioStreamPlayer
+var audio_voice: AudioStreamPlayer
+var voice_streams: Dictionary = {}
+
+# --- UI ---
+var ui_root: CanvasLayer
+var mission_banner: PanelContainer
+var banner_label: Label
+var status_badge_lbl: Label
+var view_btn: Button
+var skip_btn: Button
+var interact_btn: Button
+var interact_label: Label
+var subtitle_panel: PanelContainer
+var avatar_rect: TextureRect
+var speaker_label: Label
+var dialogue_label: Label
+var advance_tip: Label
+var toast_panel: PanelContainer
+var toast_label: Label
+var toast_timer: float = 0.0
+var end_card: PanelContainer
+
+var tex_avatar_player: Texture2D
+var tex_avatar_sahil: Texture2D
+var tex_avatar_aashu: Texture2D
+var tex_avatar_mission: Texture2D
+var tex_sahil_shirt: Texture2D
+
+func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if CheckpointManager:
+		CheckpointManager.set_money(3000, false)
+		CheckpointManager.set_control_mode("adventure")
+		CheckpointManager.set_controls_suppressed(true)
+
+	tex_avatar_player = load("res://textures/avatar_player.png")
+	tex_avatar_sahil = load("res://textures/avatar_sahil.png")
+	tex_avatar_aashu = load("res://textures/avatar_aashutosh.png")
+	tex_avatar_mission = load("res://textures/avatar_mission.png")
+	tex_sahil_shirt = load("res://textures/tex_sahil_shirt.png")
+
+	_setup_atmosphere()
+	_setup_audio()
+	_build_scrolling_jungle()
+	_build_detailed_express_bus()
+	_build_characters()
+	_build_ui()
+
+	_start_board_and_depart()
+
+# ==============================================================
+# 1. ATMOSPHERE, BLOOD MOON & NIGHT FOREST LIGHTING
+# ==============================================================
+func _setup_atmosphere() -> void:
+	world_env = WorldEnvironment.new()
+	var env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.025, 0.02, 0.035)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.18, 0.20, 0.28)
+	env.ambient_light_energy = 0.68
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.05, 0.05, 0.08)
+	env.fog_density = 0.024
+	env.glow_enabled = true
+	env.glow_intensity = 0.72
+	env.glow_bloom = 0.18
+	world_env.environment = env
+	add_child(world_env)
+
+	moon_light = DirectionalLight3D.new()
+	moon_light.light_color = Color(0.75, 0.80, 1.0)
+	moon_light.light_energy = 0.55
+	moon_light.rotation_degrees = Vector3(-38.0, 28.0, 0.0)
+	add_child(moon_light)
+
+	# Distant eerie crimson-tint Moon orb visible through forest trees
+	var moon = CSGSphere3D.new()
+	moon.radius = 4.2
+	moon.position = Vector3(-34.0, 28.0, -76.0)
+	moon.material = _create_mat(Color(1.0, 0.35, 0.22), 0.2, 0.0, Color(1.0, 0.28, 0.16), 2.8)
+	add_child(moon)
+
+# ==============================================================
+# 2. AUDIO SETUP (ENGINE, HORN, DOORS, FOREST, HINDI VOICES)
+# ==============================================================
+func _load_audio_safe(path: String) -> AudioStream:
+	if ResourceLoader.exists(path):
+		return load(path)
+	return null
+
+func _setup_audio() -> void:
+	var a_root = Node.new()
+	a_root.name = "BusAudio"
+	add_child(a_root)
+
+	audio_ambience = AudioStreamPlayer.new()
+	audio_ambience.stream = _load_audio_safe("res://audio/bhangarh_ambience.wav")
+	audio_ambience.volume_db = -11.0
+	a_root.add_child(audio_ambience)
+	if audio_ambience.stream:
+		audio_ambience.play()
+
+	audio_engine = AudioStreamPlayer.new()
+	audio_engine.stream = _load_audio_safe("res://audio/car_engine_loop.wav")
+	audio_engine.volume_db = -9.0
+	audio_engine.pitch_scale = 0.72 # Deep heavy diesel bus hum
+	a_root.add_child(audio_engine)
+
+	audio_engine_start = AudioStreamPlayer.new()
+	audio_engine_start.stream = _load_audio_safe("res://audio/car_engine_start.wav")
+	audio_engine_start.volume_db = -4.0
+	audio_engine_start.pitch_scale = 0.78
+	a_root.add_child(audio_engine_start)
+
+	audio_horn = AudioStreamPlayer.new()
+	audio_horn.stream = _load_audio_safe("res://audio/van_horn.wav")
+	audio_horn.volume_db = -5.0
+	audio_horn.pitch_scale = 0.85
+	a_root.add_child(audio_horn)
+
+	audio_door = AudioStreamPlayer.new()
+	audio_door.stream = _load_audio_safe("res://audio/car_door_open.wav")
+	audio_door.volume_db = -2.0
+	a_root.add_child(audio_door)
+
+	audio_footstep = AudioStreamPlayer.new()
+	audio_footstep.stream = _load_audio_safe("res://audio/stone_footsteps.wav")
+	audio_footstep.volume_db = -5.0
+	a_root.add_child(audio_footstep)
+
+	audio_flicker = AudioStreamPlayer.new()
+	audio_flicker.stream = _load_audio_safe("res://audio/flicker.wav")
+	audio_flicker.volume_db = -3.0
+	a_root.add_child(audio_flicker)
+
+	audio_power_cut = AudioStreamPlayer.new()
+	audio_power_cut.stream = _load_audio_safe("res://audio/power_cut.wav")
+	audio_power_cut.volume_db = -2.0
+	a_root.add_child(audio_power_cut)
+
+	audio_click = AudioStreamPlayer.new()
+	audio_click.stream = _load_audio_safe("res://audio/fir_stamp.wav")
+	audio_click.volume_db = -8.0
+	a_root.add_child(audio_click)
+
+	audio_voice = AudioStreamPlayer.new()
+	audio_voice.volume_db = 4.5
+	a_root.add_child(audio_voice)
+
+	var keys = [
+		"bj_board_sahil",
+		"bj_board_aashu",
+		"bj_drive_player",
+		"bj_drive_sahil",
+		"bj_breakdown_driver",
+		"bj_breakdown_aashu",
+		"bj_npc_driver",
+		"bj_npc_passenger",
+		"bj_stuck_sahil",
+		"bj_stuck_aashu",
+		"bj_stuck_player"
+	]
+	for k in keys:
+		voice_streams[k] = _load_audio_safe("res://audio/%s.mp3" % k)
+
+func _play_voice(key: String) -> void:
+	if not audio_voice:
+		return
+	audio_voice.stop()
+	var st = voice_streams.get(key, null)
+	if st:
+		audio_voice.stream = st
+		audio_voice.play()
+
+func _play_click(pitch: float = 1.15) -> void:
+	if audio_click and audio_click.stream:
+		audio_click.pitch_scale = pitch
+		audio_click.play()
+
+# ==============================================================
+# 3. MATERIAL HELPERS & SCROLLING NIGHT JUNGLE HIGHWAY
+# ==============================================================
+func _create_mat(col: Color, rough: float = 0.78, metal: float = 0.0, emit: Color = Color.BLACK, emit_e: float = 0.0, alpha: float = 1.0) -> StandardMaterial3D:
+	var m = StandardMaterial3D.new()
+	m.albedo_color = Color(col.r, col.g, col.b, alpha)
+	m.roughness = rough
+	m.metallic = metal
+	if alpha < 0.99:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if emit_e > 0.0:
+		m.emission_enabled = true
+		m.emission = emit
+		m.emission_energy_multiplier = emit_e
+	return m
+
+func _create_noise_pbr_mat(col: Color, bump_scale: float = 0.14, freq: float = 2.0, rough: float = 0.85) -> StandardMaterial3D:
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = rough
+	var noise = FastNoiseLite.new()
+	noise.frequency = freq * 0.05
+	noise.fractal_octaves = 3
+	var n_tex = NoiseTexture2D.new()
+	n_tex.width = 128
+	n_tex.height = 128
+	n_tex.noise = noise
+	n_tex.as_normal_map = true
+	n_tex.bump_strength = bump_scale * 16.0
+	mat.normal_enabled = true
+	mat.normal_texture = n_tex
+	return mat
+
+func _build_scrolling_jungle() -> void:
+	var mat_asphalt = _create_noise_pbr_mat(Color(0.08, 0.08, 0.095), 0.16, 2.8, 0.88)
+	var mat_dirt = _create_noise_pbr_mat(Color(0.11, 0.085, 0.065), 0.18, 2.4, 0.95)
+	var mat_dash = _create_mat(Color(0.88, 0.72, 0.24), 0.7)
+	var mat_edge = _create_mat(Color(0.75, 0.75, 0.78), 0.7)
+	var mat_bark = _create_noise_pbr_mat(Color(0.14, 0.10, 0.07), 0.22, 3.0, 0.92)
+	var mat_foliage_1 = _create_mat(Color(0.05, 0.13, 0.06), 0.92)
+	var mat_foliage_2 = _create_mat(Color(0.03, 0.09, 0.05), 0.95)
+	var mat_bush = _create_mat(Color(0.06, 0.15, 0.07), 0.92)
+	var mat_rock = _create_mat(Color(0.16, 0.15, 0.14), 0.9)
+	var mat_firefly = _create_mat(Color(0.75, 0.95, 0.35), 0.2, 0.0, Color(0.80, 1.0, 0.35), 3.0)
+
+	var forest_root = Node3D.new()
+	forest_root.name = "ScrollingJungle"
+	add_child(forest_root)
+
+	for i in range(CHUNK_COUNT):
+		var chunk = Node3D.new()
+		chunk.name = "JungleChunk_%d" % i
+		chunk.position = Vector3(0.0, 0.0, -90.0 + float(i) * CHUNK_LEN)
+		forest_root.add_child(chunk)
+		jungle_chunks.append(chunk)
+
+		# Dark Asphalt Two-Lane Forest Highway
+		var road = CSGBox3D.new()
+		road.size = Vector3(9.4, 0.12, CHUNK_LEN + 0.06)
+		road.position = Vector3(0.0, -0.06, 0.0)
+		road.material = mat_asphalt
+		chunk.add_child(road)
+
+		# Left & Right Forest Floor Ground
+		for side in [-1.0, 1.0]:
+			var ground = CSGBox3D.new()
+			ground.size = Vector3(28.0, 0.16, CHUNK_LEN + 0.08)
+			ground.position = Vector3(side * 18.5, -0.10, 0.0)
+			ground.material = mat_dirt
+			chunk.add_child(ground)
+
+			var edge_line = CSGBox3D.new()
+			edge_line.size = Vector3(0.14, 0.02, CHUNK_LEN)
+			edge_line.position = Vector3(side * 4.3, 0.01, 0.0)
+			edge_line.material = mat_edge
+			chunk.add_child(edge_line)
+
+		# Dashed Center Yellow Highway Line
+		for dz in [-3.5, 2.5]:
+			var dash = CSGBox3D.new()
+			dash.size = Vector3(0.16, 0.02, 3.2)
+			dash.position = Vector3(0.0, 0.01, dz)
+			dash.material = mat_dash
+			chunk.add_child(dash)
+
+		# Dense Towering Jungle Trees, Bushes & Canopy Along Both Sides
+		var rng = RandomNumberGenerator.new()
+		rng.seed = 4099 + i * 71
+		for side in [-1.0, 1.0]:
+			for t_idx in range(6):
+				var tx = side * rng.randf_range(5.4, 19.5)
+				var tz = rng.randf_range(-5.4, 5.4)
+				var th = rng.randf_range(6.8, 13.5)
+				var tr = rng.randf_range(0.22, 0.45)
+
+				var trunk = CSGCylinder3D.new()
+				trunk.radius = tr
+				trunk.height = th
+				trunk.position = Vector3(tx, th * 0.48, tz)
+				trunk.rotation_degrees = Vector3(rng.randf_range(-4.0, 4.0), 0.0, rng.randf_range(-5.0, 5.0))
+				trunk.material = mat_bark
+				chunk.add_child(trunk)
+
+				# Multi-tiered thick forest canopy
+				for c_idx in range(2):
+					var crown = CSGSphere3D.new()
+					crown.radius = rng.randf_range(1.9, 3.6)
+					crown.position = Vector3(
+						tx + rng.randf_range(-0.9, 0.9),
+						th * (0.72 + float(c_idx) * 0.22),
+						tz + rng.randf_range(-0.9, 0.9)
+					)
+					crown.scale = Vector3(1.25, 0.85, 1.25)
+					crown.material = mat_foliage_1 if (t_idx + c_idx) % 2 == 0 else mat_foliage_2
+					chunk.add_child(crown)
+
+				# Roadside undergrowth bushes
+				if t_idx < 3:
+					var bush = CSGSphere3D.new()
+					bush.radius = rng.randf_range(0.8, 1.55)
+					bush.position = Vector3(side * rng.randf_range(4.8, 7.2), 0.45, rng.randf_range(-5.2, 5.2))
+					bush.scale = Vector3(1.3, 0.72, 1.2)
+					bush.material = mat_bush
+					chunk.add_child(bush)
+
+			# Roadside boulder
+			if i % 2 == 0:
+				var rock = CSGSphere3D.new()
+				rock.radius = rng.randf_range(0.45, 0.85)
+				rock.position = Vector3(side * rng.randf_range(4.9, 6.2), 0.25, rng.randf_range(-4.0, 4.0))
+				rock.scale = Vector3(1.4, 0.65, 1.1)
+				rock.material = mat_rock
+				chunk.add_child(rock)
+
+		# Overhanging eerie jungle branches reaching over road edges
+		if i % 3 == 0:
+			var side_o = -1.0 if (i % 6 == 0) else 1.0
+			var limb = CSGCylinder3D.new()
+			limb.radius = 0.20
+			limb.height = 5.4
+			limb.position = Vector3(side_o * 4.4, 5.4, 0.0)
+			limb.rotation_degrees = Vector3(0.0, 0.0, side_o * 64.0)
+			limb.material = mat_bark
+			chunk.add_child(limb)
+
+			var leaf_clump = CSGSphere3D.new()
+			leaf_clump.radius = 2.0
+			leaf_clump.position = Vector3(side_o * 2.4, 5.9, 0.0)
+			leaf_clump.scale = Vector3(1.5, 0.65, 1.4)
+			leaf_clump.material = mat_foliage_2
+			chunk.add_child(leaf_clump)
+
+		# Faint firefly orbs in deep jungle
+		if i % 2 == 1:
+			for ff in range(2):
+				var orb = CSGSphere3D.new()
+				orb.radius = 0.06
+				orb.position = Vector3((-1.0 if ff == 0 else 1.0) * 6.8, rng.randf_range(1.4, 3.2), rng.randf_range(-3.0, 3.0))
+				orb.material = mat_firefly
+				chunk.add_child(orb)
+
+		# Highway Milestone Marker every 4 chunks ("भानगढ़ 42 KM")
+		if i % 4 == 2:
+			var post = CSGBox3D.new()
+			post.size = Vector3(0.45, 0.95, 0.22)
+			post.position = Vector3(-4.95, 0.48, 0.0)
+			post.material = _create_mat(Color(0.86, 0.84, 0.78), 0.75)
+			chunk.add_child(post)
+
+			var top_cap = CSGBox3D.new()
+			top_cap.size = Vector3(0.47, 0.26, 0.24)
+			top_cap.position = Vector3(-4.95, 0.84, 0.0)
+			top_cap.material = _create_mat(Color(0.88, 0.56, 0.10), 0.6)
+			chunk.add_child(top_cap)
+
+# ==============================================================
+# 4. HIGH-DETAIL EXPRESS BUS (WINDOWS, BARS, BI-FOLD DOOR, SEATS)
+# ==============================================================
+func _build_detailed_express_bus() -> void:
+	bus_root = Node3D.new()
+	bus_root.name = "BhangarhExpressBus"
+	add_child(bus_root)
+
+	bus_body = Node3D.new()
+	bus_body.name = "BusBody"
+	bus_root.add_child(bus_body)
+
+	var mat_red = _create_mat(Color(0.68, 0.12, 0.12), 0.34, 0.22)
+	var mat_cream = _create_mat(Color(0.92, 0.84, 0.64), 0.45, 0.08)
+	var mat_roof = _create_mat(Color(0.86, 0.82, 0.74), 0.52)
+	var mat_iron = _create_mat(Color(0.10, 0.11, 0.13), 0.42, 0.80)
+	var mat_chrome = _create_mat(Color(0.82, 0.86, 0.90), 0.18, 0.92)
+	var mat_rubber = _create_mat(Color(0.05, 0.05, 0.06), 0.90)
+	var mat_floor = _create_noise_pbr_mat(Color(0.14, 0.13, 0.14), 0.15, 3.0, 0.88)
+	var mat_aisle = _create_mat(Color(0.22, 0.07, 0.07), 0.85)
+	var mat_seat_rex = _create_mat(Color(0.46, 0.10, 0.11), 0.55)
+	var mat_seat_trim = _create_mat(Color(0.88, 0.76, 0.54), 0.58)
+	var mat_curtain = _create_mat(Color(0.36, 0.08, 0.09), 0.92)
+	var mat_glass_clear = _create_mat(Color(0.75, 0.88, 0.96), 0.08, 0.1, Color.BLACK, 0.0, 0.16)
+	var mat_glass_tint = _create_mat(Color(0.14, 0.32, 0.26), 0.10, 0.1, Color.BLACK, 0.0, 0.42)
+	var mat_hl = _create_mat(Color(1.0, 0.95, 0.78), 0.1, 0.0, Color(1.0, 0.92, 0.68), 4.5)
+	var mat_dash_glow = _create_mat(Color(0.18, 0.85, 0.55), 0.2, 0.0, Color(0.22, 0.95, 0.60), 2.5)
+	var mat_step_yellow = _create_mat(Color(0.95, 0.76, 0.12), 0.55)
+
+	# --- 1. CHASSIS FLOOR DECK (Cut cleanly at Front-Left Doorway Stairwell!) ---
+	# Main rear & center floor (Z: -3.45 .. +5.35)
+	var main_floor = CSGBox3D.new()
+	main_floor.size = Vector3(2.60, 0.16, 8.85)
+	main_floor.position = Vector3(0.0, BUS_FLOOR_Y - 0.08, 0.92)
+	main_floor.material = mat_floor
+	bus_body.add_child(main_floor)
+
+	# Front cabin right/center deck beside stairwell (X: -0.22 .. +1.30, Z: -5.30 .. -3.45)
+	var front_deck = CSGBox3D.new()
+	front_deck.size = Vector3(1.52, 0.16, 1.90)
+	front_deck.position = Vector3(0.54, BUS_FLOOR_Y - 0.08, -4.38)
+	front_deck.material = mat_floor
+	bus_body.add_child(front_deck)
+
+	# Red Aisle Runner Carpet
+	var aisle = CSGBox3D.new()
+	aisle.size = Vector3(0.54, 0.02, 7.6)
+	aisle.position = Vector3(0.0, BUS_FLOOR_Y + 0.01, -0.55)
+	aisle.material = mat_aisle
+	bus_body.add_child(aisle)
+
+	# Exterior Lower Skirts (Below window sill Y = 1.48)
+	# Right lower hull (full length)
+	var hull_r = CSGBox3D.new()
+	hull_r.size = Vector3(0.10, 1.04, 10.72)
+	hull_r.position = Vector3(1.30, 0.96, 0.0)
+	hull_r.material = mat_red
+	bus_body.add_child(hull_r)
+
+	var stripe_r = CSGBox3D.new()
+	stripe_r.size = Vector3(0.12, 0.24, 10.74)
+	stripe_r.position = Vector3(1.31, 1.24, 0.0)
+	stripe_r.material = mat_cream
+	bus_body.add_child(stripe_r)
+
+	# Left lower hull (split around doorway Z: -4.55 .. -3.45!)
+	var hull_l_main = CSGBox3D.new()
+	hull_l_main.size = Vector3(0.10, 1.04, 8.85)
+	hull_l_main.position = Vector3(-1.30, 0.96, 0.95)
+	hull_l_main.material = mat_red
+	bus_body.add_child(hull_l_main)
+
+	var stripe_l_main = CSGBox3D.new()
+	stripe_l_main.size = Vector3(0.12, 0.24, 8.86)
+	stripe_l_main.position = Vector3(-1.31, 1.24, 0.95)
+	stripe_l_main.material = mat_cream
+	bus_body.add_child(stripe_l_main)
+
+	var hull_l_front = CSGBox3D.new()
+	hull_l_front.size = Vector3(0.10, 1.04, 0.78)
+	hull_l_front.position = Vector3(-1.30, 0.96, -4.96)
+	hull_l_front.material = mat_red
+	bus_body.add_child(hull_l_front)
+
+	# --- 2. DETAILED 3-STEP STAIRWELL + HANDRAILS + ANIMATED BI-FOLD BUS DOOR ---
+	# Stairwell pocket (X: -1.30 .. -0.22, Z: -4.55 .. -3.45)
+	for st_i in range(3):
+		var step_y = 0.36 + float(st_i) * 0.25
+		var step_x = -1.16 + float(st_i) * 0.32
+		var step = CSGBox3D.new()
+		step.size = Vector3(0.36, 0.08, 1.06)
+		step.position = Vector3(step_x, step_y, -4.0)
+		step.material = mat_floor
+		bus_body.add_child(step)
+
+		var nosing = CSGBox3D.new()
+		nosing.size = Vector3(0.05, 0.09, 1.06)
+		nosing.position = Vector3(step_x - 0.16, step_y + 0.005, -4.0)
+		nosing.material = mat_step_yellow
+		bus_body.add_child(nosing)
+
+	# Vertical & Angled Doorway Safety Grab Rails
+	for rz in [-4.50, -3.52]:
+		var rail = CSGCylinder3D.new()
+		rail.radius = 0.025
+		rail.height = 1.65
+		rail.position = Vector3(-1.14, 1.25, rz)
+		rail.material = mat_chrome
+		bus_body.add_child(rail)
+
+		var inner_rail = CSGCylinder3D.new()
+		inner_rail.radius = 0.025
+		inner_rail.height = 1.15
+		inner_rail.position = Vector3(-0.34, 1.62, rz)
+		inner_rail.material = mat_chrome
+		bus_body.add_child(inner_rail)
+
+	# Stepwell Courtesy Light
+	step_courtesy_light = OmniLight3D.new()
+	step_courtesy_light.light_color = Color(1.0, 0.88, 0.58)
+	step_courtesy_light.light_energy = 1.2
+	step_courtesy_light.omni_range = 3.2
+	step_courtesy_light.position = Vector3(-1.05, 2.35, -4.0)
+	bus_body.add_child(step_courtesy_light)
+
+	# Doorway Top Header Sill
+	var door_hdr = CSGBox3D.new()
+	door_hdr.size = Vector3(0.12, 0.56, 1.16)
+	door_hdr.position = Vector3(-1.30, 2.86, -4.0)
+	door_hdr.material = mat_red
+	bus_body.add_child(door_hdr)
+
+	# Bi-Fold Animated Glass & Steel Passenger Door Leaves!
+	door_leaf_f = Node3D.new()
+	door_leaf_f.name = "BusDoorFrontLeaf"
+	door_leaf_f.position = Vector3(-1.31, 0.36, -4.54)
+	bus_body.add_child(door_leaf_f)
+	_populate_bus_door_leaf(door_leaf_f, 0.52, true, mat_red, mat_rubber, mat_glass_clear, mat_chrome)
+
+	door_leaf_r = Node3D.new()
+	door_leaf_r.name = "BusDoorRearLeaf"
+	door_leaf_r.position = Vector3(-1.31, 0.36, -3.46)
+	bus_body.add_child(door_leaf_r)
+	_populate_bus_door_leaf(door_leaf_r, 0.52, false, mat_red, mat_rubber, mat_glass_clear, mat_chrome)
+
+	# --- 3. DETAILED WINDOW BAYS (5 BAYS BOTH SIDES + RUBBER SEALS + 3 SAFETY BARS + CURTAINS) ---
+	# Pillars between bays from Z = -3.45 to Z = +5.35
+	var pillar_zs = [-5.30, -4.60, -3.40, -1.96, -0.66, 0.64, 1.94, 3.24, 5.30]
+	for pz in pillar_zs:
+		for sx in [-1.30, 1.30]:
+			if sx < 0.0 and is_equal_approx(pz, -4.60):
+				pass # Front doorway pillar
+			var pil = CSGBox3D.new()
+			pil.size = Vector3(0.11, 1.66, 0.16)
+			pil.position = Vector3(sx, 2.30, pz)
+			pil.material = mat_red if sx < 0 or pz > -5.0 else mat_iron
+			bus_body.add_child(pil)
+
+	# Build 5 large sliding window bays per side aligned neatly with seat rows (-2.68, -1.31, -0.01, +1.29, +2.59)
+	var bay_spans = [
+		[-3.32, -2.04],
+		[-1.88, -0.74],
+		[-0.58,  0.56],
+		[ 0.72,  1.86],
+		[ 2.02,  3.16]
+	]
+	for span in bay_spans:
+		var z0: float = span[0]
+		var z1: float = span[1]
+		var zc: float = (z0 + z1) * 0.5
+		var bw: float = z1 - z0
+		for side_x in [-1.30, 1.30]:
+			# Outer dark rubber gasket frame (top, bottom, front, back)
+			var sill = CSGBox3D.new()
+			sill.size = Vector3(0.13, 0.05, bw + 0.04)
+			sill.position = Vector3(side_x, 1.50, zc)
+			sill.material = mat_rubber
+			bus_body.add_child(sill)
+
+			var lintel = CSGBox3D.new()
+			lintel.size = Vector3(0.13, 0.05, bw + 0.04)
+			lintel.position = Vector3(side_x, 2.58, zc)
+			lintel.material = mat_rubber
+			bus_body.add_child(lintel)
+
+			# Horizontal anodized aluminum transom divider bar
+			var transom = CSGBox3D.new()
+			transom.size = Vector3(0.12, 0.04, bw)
+			transom.position = Vector3(side_x, 2.26, zc)
+			transom.material = mat_iron
+			bus_body.add_child(transom)
+
+			# Upper green-tinted fixed transom pane
+			var up_glass = CSGBox3D.new()
+			up_glass.size = Vector3(0.03, 0.28, bw - 0.04)
+			up_glass.position = Vector3(side_x, 2.42, zc)
+			up_glass.material = mat_glass_tint
+			bus_body.add_child(up_glass)
+
+			# Lower clear sliding window panes (left half + right half with center overlap frame)
+			var low_glass = CSGBox3D.new()
+			low_glass.size = Vector3(0.025, 0.72, bw - 0.04)
+			low_glass.position = Vector3(side_x, 1.88, zc)
+			low_glass.material = mat_glass_clear
+			bus_body.add_child(low_glass)
+
+			var slide_mid = CSGBox3D.new()
+			slide_mid.size = Vector3(0.04, 0.72, 0.035)
+			slide_mid.position = Vector3(side_x, 1.88, zc)
+			slide_mid.material = mat_iron
+			bus_body.add_child(slide_mid)
+
+			# 3 Horizontal Brushed-Chrome Indian Bus Window Guard Rods!
+			for bar_y in [1.66, 1.81, 1.96]:
+				var rod = CSGCylinder3D.new()
+				rod.radius = 0.013
+				rod.height = bw
+				rod.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+				rod.position = Vector3(side_x * 0.94, bar_y, zc)
+				rod.material = mat_chrome
+				bus_body.add_child(rod)
+
+			# Burgundy Window Curtain gathered at pillar edge
+			var curt = CSGBox3D.new()
+			curt.size = Vector3(0.05, 0.96, 0.16)
+			curt.position = Vector3(side_x * 0.93, 2.02, z1 - 0.08)
+			curt.material = mat_curtain
+			bus_body.add_child(curt)
+
+	# Rear Luggage Window Bay (solid panel between Z = 3.30 .. 5.25 + high window)
+	for side_x in [-1.30, 1.30]:
+		var rear_side_wall = CSGBox3D.new()
+		rear_side_wall.size = Vector3(0.10, 1.66, 1.95)
+		rear_side_wall.position = Vector3(side_x, 2.30, 4.30)
+		rear_side_wall.material = mat_red
+		bus_body.add_child(rear_side_wall)
+
+	# Rear wall + Rear Window
+	var rear_lower = CSGBox3D.new()
+	rear_lower.size = Vector3(2.68, 1.15, 0.12)
+	rear_lower.position = Vector3(0.0, 1.00, 5.34)
+	rear_lower.material = mat_red
+	bus_body.add_child(rear_lower)
+
+	var rear_upper = CSGBox3D.new()
+	rear_upper.size = Vector3(2.68, 0.52, 0.12)
+	rear_upper.position = Vector3(0.0, 2.86, 5.34)
+	rear_upper.material = mat_red
+	bus_body.add_child(rear_upper)
+
+	var rear_glass = CSGBox3D.new()
+	rear_glass.size = Vector3(2.15, 0.95, 0.04)
+	rear_glass.position = Vector3(0.0, 2.10, 5.34)
+	rear_glass.material = mat_glass_tint
+	bus_body.add_child(rear_glass)
+
+	# --- 4. ROOF, OVERHEAD LUGGAGE RACKS, GRAB RAILS & CEILING LIGHTS ---
+	var roof = CSGBox3D.new()
+	roof.size = Vector3(2.70, 0.14, 10.80)
+	roof.position = Vector3(0.0, 3.16, 0.0)
+	roof.material = mat_roof
+	bus_body.add_child(roof)
+
+	# Roof exterior luggage carrier rack
+	var rack = CSGBox3D.new()
+	rack.size = Vector3(2.25, 0.14, 7.2)
+	rack.position = Vector3(0.0, 3.30, 0.8)
+	rack.material = mat_iron
+	bus_body.add_child(rack)
+
+	# Interior Overhead Luggage Racks (above both window rows)
+	for side_x in [-0.88, 0.88]:
+		var i_rack = CSGBox3D.new()
+		i_rack.size = Vector3(0.62, 0.04, 6.9)
+		i_rack.position = Vector3(side_x, 2.48, 0.1)
+		i_rack.material = mat_iron
+		bus_body.add_child(i_rack)
+
+		var rack_lip = CSGCylinder3D.new()
+		rack_lip.radius = 0.015
+		rack_lip.height = 6.9
+		rack_lip.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		rack_lip.position = Vector3(side_x * 0.65, 2.52, 0.1)
+		rack_lip.material = mat_chrome
+		bus_body.add_child(rack_lip)
+
+	# Colorful bags/backpacks stored on overhead luggage racks!
+	var bag_specs = [
+		[Vector3(-0.88, 2.66, -0.55), Color(0.48, 0.16, 0.16)], # Sahil's bag
+		[Vector3(-0.88, 2.66, -1.35), Color(0.16, 0.38, 0.24)], # Aashu's bag
+		[Vector3(-0.88, 2.66,  0.15), Color(0.16, 0.28, 0.56)], # Player's bag
+		[Vector3( 0.88, 2.66, -1.60), Color(0.52, 0.42, 0.16)],
+		[Vector3( 0.88, 2.66,  0.90), Color(0.35, 0.22, 0.42)],
+		[Vector3(-0.88, 2.66,  1.60), Color(0.28, 0.25, 0.22)]
+	]
+	for bs in bag_specs:
+		var bag_m = CSGBox3D.new()
+		bag_m.size = Vector3(0.42, 0.28, 0.56)
+		bag_m.position = bs[0]
+		bag_m.material = _create_mat(bs[1], 0.82)
+		bus_body.add_child(bag_m)
+
+	# Center Ceiling Grab Rail + Hanging Straps + 4 Dome Lights
+	var center_rail = CSGCylinder3D.new()
+	center_rail.radius = 0.018
+	center_rail.height = 7.2
+	center_rail.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	center_rail.position = Vector3(0.0, 2.86, -0.3)
+	center_rail.material = mat_chrome
+	bus_body.add_child(center_rail)
+
+	for sz in [-2.6, -1.3, 0.0, 1.3, 2.6]:
+		var strap = CSGBox3D.new()
+		strap.size = Vector3(0.04, 0.22, 0.02)
+		strap.position = Vector3(0.0, 2.74, sz)
+		strap.material = mat_rubber
+		bus_body.add_child(strap)
+
+	for lz in [-3.4, -1.2, 1.0, 3.2]:
+		var fixture = CSGBox3D.new()
+		fixture.size = Vector3(0.32, 0.05, 0.16)
+		fixture.position = Vector3(0.0, 3.06, lz)
+		fixture.material = _create_mat(Color(1.0, 0.90, 0.68), 0.2, 0.0, Color(1.0, 0.86, 0.55), 2.4)
+		bus_body.add_child(fixture)
+
+		var ol = OmniLight3D.new()
+		ol.light_color = Color(1.0, 0.86, 0.60)
+		ol.light_energy = 1.05
+		ol.omni_range = 4.6
+		ol.position = Vector3(0.0, 2.88, lz)
+		bus_body.add_child(ol)
+		interior_lights.append(ol)
+
+	# --- 5. FRONT NOSE, HOOD (Hinged for Breakdown Smoke!), WINDSHIELD & DRIVER CABIN ---
+	# Right-side window beside Driver
+	var drv_glass = CSGBox3D.new()
+	drv_glass.size = Vector3(0.03, 0.98, 1.75)
+	drv_glass.position = Vector3(1.30, 2.02, -4.32)
+	drv_glass.material = mat_glass_clear
+	bus_body.add_child(drv_glass)
+
+	# Front Windshield Header & Route Display ("भानगढ़ / अलवर एक्सप्रेस")
+	var hdr_front = CSGBox3D.new()
+	hdr_front.size = Vector3(2.68, 0.52, 0.14)
+	hdr_front.position = Vector3(0.0, 2.86, -5.32)
+	hdr_front.material = mat_red
+	bus_body.add_child(hdr_front)
+
+	var route_box = CSGBox3D.new()
+	route_box.size = Vector3(1.85, 0.30, 0.06)
+	route_box.position = Vector3(0.0, 2.86, -5.40)
+	route_box.material = _create_mat(Color(0.06, 0.03, 0.02), 0.5)
+	bus_body.add_child(route_box)
+
+	var route_lbl = Label3D.new()
+	route_lbl.text = "🚌 भानगढ़ / अलवर एक्सप्रेस"
+	route_lbl.font_size = 20
+	route_lbl.modulate = Color(1.0, 0.84, 0.28)
+	route_lbl.position = Vector3(0.0, 2.86, -5.44)
+	route_lbl.rotation_degrees = Vector3(0.0, 180.0, 0.0)
+	bus_body.add_child(route_lbl)
+
+	# Split Front Windshield + Center Divider + Twin Wipers
+	var ws_glass = CSGBox3D.new()
+	ws_glass.size = Vector3(2.38, 1.12, 0.04)
+	ws_glass.position = Vector3(0.0, 2.04, -5.32)
+	ws_glass.material = mat_glass_clear
+	bus_body.add_child(ws_glass)
+
+	var ws_div = CSGBox3D.new()
+	ws_div.size = Vector3(0.06, 1.16, 0.08)
+	ws_div.position = Vector3(0.0, 2.04, -5.32)
+	ws_div.material = mat_rubber
+	bus_body.add_child(ws_div)
+
+	var shubh_lbl = Label3D.new()
+	shubh_lbl.text = "🔱 शुभ लाभ • भानगढ़ एक्सप्रेस"
+	shubh_lbl.font_size = 15
+	shubh_lbl.modulate = Color(1.0, 0.78, 0.24)
+	shubh_lbl.position = Vector3(0.0, 2.54, -5.22)
+	bus_body.add_child(shubh_lbl)
+
+	# Front Lower Engine Nose & Hinged Hood (opens on breakdown!)
+	var front_apron = CSGBox3D.new()
+	front_apron.size = Vector3(2.68, 0.72, 0.20)
+	front_apron.position = Vector3(0.0, 0.82, -5.32)
+	front_apron.material = mat_red
+	bus_body.add_child(front_apron)
+
+	var grille = CSGBox3D.new()
+	grille.size = Vector3(1.55, 0.42, 0.06)
+	grille.position = Vector3(0.0, 0.86, -5.43)
+	grille.material = mat_iron
+	bus_body.add_child(grille)
+
+	var bumper = CSGBox3D.new()
+	bumper.size = Vector3(2.74, 0.22, 0.26)
+	bumper.position = Vector3(0.0, 0.42, -5.40)
+	bumper.material = mat_chrome
+	bus_body.add_child(bumper)
+
+	# Hinged Front Engine Hood Panel
+	hood_pivot = Node3D.new()
+	hood_pivot.name = "FrontHoodPivot"
+	hood_pivot.position = Vector3(0.0, 1.48, -5.25)
+	bus_body.add_child(hood_pivot)
+
+	var hood_lid = CSGBox3D.new()
+	hood_lid.size = Vector3(2.58, 0.34, 0.22)
+	hood_lid.position = Vector3(0.0, -0.16, -0.10)
+	hood_lid.material = mat_cream
+	hood_pivot.add_child(hood_lid)
+
+	# Dashboard Console + Speedometer + Steering Wheel (Right side +X)
+	var dash = CSGBox3D.new()
+	dash.size = Vector3(2.44, 0.46, 0.56)
+	dash.position = Vector3(0.0, BUS_FLOOR_Y + 0.58, -4.98)
+	dash.material = mat_iron
+	bus_body.add_child(dash)
+
+	var cluster = CSGBox3D.new()
+	cluster.size = Vector3(0.46, 0.16, 0.05)
+	cluster.position = Vector3(0.74, BUS_FLOOR_Y + 0.82, -4.76)
+	cluster.rotation_degrees = Vector3(-25.0, 0.0, 0.0)
+	cluster.material = mat_dash_glow
+	bus_body.add_child(cluster)
+
+	var steer_col = CSGCylinder3D.new()
+	steer_col.radius = 0.03
+	steer_col.height = 0.58
+	steer_col.position = Vector3(0.74, BUS_FLOOR_Y + 0.72, -4.64)
+	steer_col.rotation_degrees = Vector3(40.0, 0.0, 0.0)
+	steer_col.material = mat_iron
+	bus_body.add_child(steer_col)
+
+	steering_wheel = Node3D.new()
+	steering_wheel.position = Vector3(0.74, BUS_FLOOR_Y + 0.94, -4.46)
+	steering_wheel.rotation_degrees = Vector3(40.0, 0.0, 0.0)
+	bus_body.add_child(steering_wheel)
+
+	var rim = CSGCylinder3D.new()
+	rim.radius = 0.24
+	rim.height = 0.035
+	rim.material = mat_rubber
+	steering_wheel.add_child(rim)
+
+	var gear_stick = CSGCylinder3D.new()
+	gear_stick.radius = 0.018
+	gear_stick.height = 0.55
+	gear_stick.position = Vector3(0.36, BUS_FLOOR_Y + 0.32, -4.48)
+	gear_stick.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
+	gear_stick.material = mat_chrome
+	bus_body.add_child(gear_stick)
+
+	# --- 6. HEADLIGHTS, HAZARDS, WHEELS & SMOKE PARTICLES ---
+	for hx in [-0.98, 0.98]:
+		var hl = CSGSphere3D.new()
+		hl.radius = 0.14
+		hl.position = Vector3(hx, 0.78, -5.42)
+		hl.material = mat_hl
+		bus_body.add_child(hl)
+
+		var spot = SpotLight3D.new()
+		spot.light_color = Color(1.0, 0.92, 0.74)
+		spot.light_energy = 8.0
+		spot.spot_range = 42.0
+		spot.spot_angle = 36.0
+		spot.position = Vector3(hx, 0.85, -5.46)
+		spot.rotation_degrees = Vector3(-6.0, 0.0, 0.0)
+		bus_body.add_child(spot)
+		headlight_spots.append(spot)
+
+		# Amber Emergency Hazard Indicators (Front & Rear corners)
+		for hz in [-5.42, 5.38]:
+			var h_box = CSGBox3D.new()
+			h_box.size = Vector3(0.18, 0.12, 0.08)
+			h_box.position = Vector3(hx * 1.15, 0.78 if hz < 0 else 1.05, hz)
+			h_box.material = _create_mat(Color(0.35, 0.15, 0.02), 0.3)
+			bus_body.add_child(h_box)
+			hazard_meshes.append(h_box)
+
+		var h_light = OmniLight3D.new()
+		h_light.light_color = Color(1.0, 0.45, 0.05)
+		h_light.light_energy = 0.0
+		h_light.omni_range = 9.0
+		h_light.position = Vector3(hx * 1.25, 0.95, -5.6)
+		bus_body.add_child(h_light)
+		hazard_lights.append(h_light)
+
+	# 4 Rolling Bus Wheels (MeshInstance3D rotated smoothly while driving)
+	var mat_tire = _create_mat(Color(0.06, 0.06, 0.07), 0.9)
+	for wx in [-1.18, 1.18]:
+		for wz in [-3.15, 3.05]:
+			var w_mesh = MeshInstance3D.new()
+			var cyl = CylinderMesh.new()
+			cyl.top_radius = 0.48
+			cyl.bottom_radius = 0.48
+			cyl.height = 0.28
+			w_mesh.mesh = cyl
+			w_mesh.position = Vector3(wx, 0.48, wz)
+			w_mesh.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+			w_mesh.material_override = mat_tire
+			bus_root.add_child(w_mesh)
+			wheel_meshes.append(w_mesh)
+
+	# Radiator Smoke Puffs (shown on Breakdown!)
+	var mat_smoke = _create_mat(Color(0.75, 0.78, 0.82), 0.95, 0.0, Color.BLACK, 0.0, 0.52)
+	for sp_i in range(10):
+		var puff = CSGSphere3D.new()
+		puff.radius = 0.26
+		puff.position = Vector3(randf_range(-0.35, 0.35), 1.35, -5.55)
+		puff.material = mat_smoke
+		puff.visible = false
+		bus_root.add_child(puff)
+		smoke_puffs.append({
+			"node": puff,
+			"t": float(sp_i) * 0.28,
+			"ox": randf_range(-0.35, 0.35)
+		})
+
+	# --- 7. BUILD ALL CUSHIONED 2x2 REXINE BUS SEATS + DRIVER SEAT ---
+	# Driver seat at (+0.74, -4.25)
+	_build_bus_seat(Vector3(0.74, BUS_FLOOR_Y, -4.25), mat_seat_rex, mat_seat_trim, mat_chrome)
+
+	var row_zs = [-2.68, -1.31, -0.01, 1.29, 2.59]
+	for rz in row_zs:
+		for sx in [-0.84, -0.36, 0.36, 0.84]:
+			_build_bus_seat(Vector3(sx, BUS_FLOOR_Y, rz), mat_seat_rex, mat_seat_trim, mat_chrome)
+
+func _populate_bus_door_leaf(parent: Node3D, width: float, is_front: bool, mat_frame: Material, mat_rubber: Material, mat_glass: Material, mat_chrome: Material) -> void:
+	var dir = 1.0 if is_front else -1.0
+	var cx = dir * (width * 0.5)
+
+	var outer = CSGBox3D.new()
+	outer.size = Vector3(0.06, 2.22, width)
+	outer.position = Vector3(0.0, 1.11, cx)
+	outer.material = mat_frame
+	parent.add_child(outer)
+
+	# Hollow out glass look via protruding rubber trim + twin clear glass panes!
+	for gy in [0.64, 1.56]:
+		var gasket = CSGBox3D.new()
+		gasket.size = Vector3(0.08, 0.72, width - 0.10)
+		gasket.position = Vector3(0.0, gy, cx)
+		gasket.material = mat_rubber
+		parent.add_child(gasket)
+
+		var pane = CSGBox3D.new()
+		pane.size = Vector3(0.09, 0.64, width - 0.16)
+		pane.position = Vector3(0.0, gy, cx)
+		pane.material = mat_glass
+		parent.add_child(pane)
+
+	var handle = CSGCylinder3D.new()
+	handle.radius = 0.014
+	handle.height = 0.42
+	handle.position = Vector3(0.06, 1.15, dir * (width - 0.08))
+	handle.material = mat_chrome
+	parent.add_child(handle)
+
+func _build_bus_seat(pos: Vector3, mat_rex: Material, mat_trim: Material, mat_chrome: Material) -> void:
+	var seat = Node3D.new()
+	seat.position = pos
+	bus_body.add_child(seat)
+
+	# Pedestal frame legs
+	var ped = CSGBox3D.new()
+	ped.size = Vector3(0.32, 0.36, 0.34)
+	ped.position = Vector3(0.0, 0.18, 0.04)
+	ped.material = _create_mat(Color(0.14, 0.14, 0.16), 0.5, 0.7)
+	seat.add_child(ped)
+
+	# Padded cushion (TOP at Y = +0.46 relative to BUS_FLOOR_Y!)
+	var cush = CSGBox3D.new()
+	cush.size = Vector3(0.44, 0.14, 0.44)
+	cush.position = Vector3(0.0, 0.39, 0.0)
+	cush.material = mat_rex
+	seat.add_child(cush)
+
+	# Reclined cushioned high-back backrest (+Z rear side)
+	var back = CSGBox3D.new()
+	back.size = Vector3(0.43, 0.68, 0.12)
+	back.position = Vector3(0.0, 0.76, 0.20)
+	back.rotation_degrees = Vector3(-8.0, 0.0, 0.0)
+	back.material = mat_rex
+	seat.add_child(back)
+
+	# Cream headrest piping + stainless grab handle on back
+	var head_p = CSGBox3D.new()
+	head_p.size = Vector3(0.40, 0.16, 0.13)
+	head_p.position = Vector3(0.0, 1.04, 0.22)
+	head_p.rotation_degrees = Vector3(-8.0, 0.0, 0.0)
+	head_p.material = mat_trim
+	seat.add_child(head_p)
+
+	var grab = CSGCylinder3D.new()
+	grab.radius = 0.012
+	grab.height = 0.32
+	grab.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+	grab.position = Vector3(0.0, 1.12, 0.28)
+	grab.material = mat_chrome
+	seat.add_child(grab)
+
+func _set_bus_door_open(open: bool) -> void:
+	var tw = create_tween()
+	tw.set_parallel(true)
+	if door_leaf_f:
+		tw.tween_property(door_leaf_f, "rotation_degrees:y", -105.0 if open else 0.0, 0.9).set_trans(Tween.TRANS_SINE)
+	if door_leaf_r:
+		tw.tween_property(door_leaf_r, "rotation_degrees:y", 105.0 if open else 0.0, 0.9).set_trans(Tween.TRANS_SINE)
+	if audio_door and audio_door.stream:
+		audio_door.play()
+
+# ==============================================================
+# 5. CHARACTER MODELS (PROPERLY SEATED & STANDING RIGS)
+# ==============================================================
+func _build_characters() -> void:
+	# --- A. SEATED CAST (Inside Bus_Body so they bob gently with the bus!) ---
+	# Model faces +Z in local coords -> rotation.y = PI faces -Z (front of bus!)
+	seated_player = _build_person_model("player", true)
+	seated_player.position = Vector3(-0.84, BUS_FLOOR_Y, -0.01)
+	seated_player.rotation.y = PI
+	bus_body.add_child(seated_player)
+
+	seated_sahil = _build_person_model("sahil", true)
+	seated_sahil.position = Vector3(-0.36, BUS_FLOOR_Y, -0.01)
+	seated_sahil.rotation.y = PI
+	bus_body.add_child(seated_sahil)
+
+	seated_aashu = _build_person_model("aashu", true)
+	seated_aashu.position = Vector3(-0.84, BUS_FLOOR_Y, -1.31)
+	seated_aashu.rotation.y = PI
+	bus_body.add_child(seated_aashu)
+
+	seated_driver = _build_person_model("driver", true)
+	seated_driver.position = Vector3(0.74, BUS_FLOOR_Y, -4.25)
+	seated_driver.rotation.y = PI
+	bus_body.add_child(seated_driver)
+
+	# 5 Fellow Seated Passengers
+	var pax_spots = [
+		[Vector3(0.84, BUS_FLOOR_Y, -2.68), "pax1"],
+		[Vector3(0.36, BUS_FLOOR_Y, -2.68), "pax2"],
+		[Vector3(0.84, BUS_FLOOR_Y, -1.31), "pax3"],
+		[Vector3(0.84, BUS_FLOOR_Y, -0.01), "pax4"],
+		[Vector3(-0.84, BUS_FLOOR_Y, 1.29), "pax5"],
+		[Vector3(0.84, BUS_FLOOR_Y, 2.59), "pax6"]
+	]
+	for ps in pax_spots:
+		var pn = _build_person_model(ps[1], true)
+		pn.position = ps[0]
+		pn.rotation.y = PI
+		bus_body.add_child(pn)
+		seated_passengers.append(pn)
+
+	# Camera Pivot starts in Player's Window Seat Head Position (First-Person Seat POV!)
+	player_root = Node3D.new()
+	player_root.name = "PlayerRoot"
+	player_root.position = Vector3(-0.84, BUS_FLOOR_Y, -0.01)
+	add_child(player_root)
+
+	cam_pivot = Node3D.new()
+	cam_pivot.name = "CameraPivot"
+	cam_pivot.position = Vector3(0.0, 1.20, 0.0)
+	player_root.add_child(cam_pivot)
+
+	cam = Camera3D.new()
+	cam.current = true
+	cam.fov = 72.0
+	cam_pivot.add_child(cam)
+
+	player_flashlight = SpotLight3D.new()
+	player_flashlight.light_color = Color(1.0, 0.96, 0.85)
+	player_flashlight.light_energy = 5.5
+	player_flashlight.spot_range = 28.0
+	player_flashlight.spot_angle = 32.0
+	player_flashlight.visible = false
+	cam.add_child(player_flashlight)
+
+	player_visual = _build_person_model("player", false)
+	player_visual.rotation.y = PI
+	player_visual.visible = false
+	player_root.add_child(player_visual)
+
+	# --- B. STANDING CAST OUTSIDE BUS (Shown after Breakdown Disembark!) ---
+	standing_driver = _build_person_model("driver", false)
+	standing_driver.position = pos_driver_out
+	standing_driver.rotation.y = 0.2
+	standing_driver.visible = false
+	add_child(standing_driver)
+
+	var out_pax_pos = [
+		[Vector3(-3.35, 0.0, -1.55), 0.7],
+		[Vector3(-3.95, 0.0, -0.75), 1.0],
+		[Vector3(-3.65, 0.0,  0.45), 1.3],
+		[Vector3(-4.20, 0.0,  1.45), 0.8],
+		[Vector3(-3.25, 0.0,  2.35), 1.2]
+	]
+	for op in out_pax_pos:
+		var idx = standing_passengers.size() + 1
+		var sp = _build_person_model("pax%d" % idx, false)
+		sp.position = op[0]
+		sp.rotation.y = op[1]
+		sp.visible = false
+		add_child(sp)
+		standing_passengers.append(sp)
+
+	standing_sahil = _build_person_model("sahil", false)
+	standing_sahil.position = pos_friends_gather + Vector3(-0.7, 0.0, 0.3)
+	standing_sahil.rotation.y = 0.35
+	standing_sahil.visible = false
+	add_child(standing_sahil)
+
+	standing_aashu = _build_person_model("aashu", false)
+	standing_aashu.position = pos_friends_gather + Vector3(0.8, 0.0, 0.2)
+	standing_aashu.rotation.y = -0.35
+	standing_aashu.visible = false
+	add_child(standing_aashu)
+
+	friends_beacon = CSGCylinder3D.new()
+	friends_beacon.radius = 0.45
+	friends_beacon.height = 5.0
+	friends_beacon.position = pos_friends_gather + Vector3(0.0, 2.5, 0.0)
+	friends_beacon.material = _create_mat(Color(1.0, 0.42, 0.18), 0.3, 0.0, Color(1.0, 0.35, 0.14), 2.5, 0.28)
+	friends_beacon.visible = false
+	add_child(friends_beacon)
+
+func _build_person_model(who: String, seated: bool) -> Node3D:
+	var root = Node3D.new()
+	root.name = "Char_%s_%s" % [who, "Seat" if seated else "Stand"]
+
+	var mat_skin = _create_mat(Color(0.84, 0.66, 0.52), 0.72)
+	var mat_dark = _create_mat(Color(0.08, 0.08, 0.10), 0.85)
+	var mat_shoe = _create_mat(Color(0.14, 0.14, 0.16), 0.75)
+
+	var mat_shirt: StandardMaterial3D
+	var mat_pants: StandardMaterial3D
+	var mat_hair: StandardMaterial3D
+
+	if who == "sahil":
+		mat_shirt = StandardMaterial3D.new()
+		mat_shirt.albedo_color = Color(0.96, 0.96, 0.96)
+		if tex_sahil_shirt:
+			mat_shirt.albedo_texture = tex_sahil_shirt
+			mat_shirt.uv1_scale = Vector3(2.5, 2.5, 2.5)
+		mat_shirt.roughness = 0.65
+		mat_pants = _create_mat(Color(0.40, 0.44, 0.48), 0.82)
+		mat_hair = _create_mat(Color(0.09, 0.08, 0.07), 0.85)
+	elif who == "aashu":
+		mat_shirt = _create_mat(Color(0.46, 0.36, 0.24), 0.70)
+		mat_pants = _create_mat(Color(0.18, 0.24, 0.35), 0.82)
+		mat_hair = _create_mat(Color(0.13, 0.10, 0.08), 0.85)
+	elif who == "player":
+		mat_shirt = _create_mat(Color(0.16, 0.42, 0.48), 0.70)
+		mat_pants = _create_mat(Color(0.15, 0.16, 0.20), 0.82)
+		mat_hair = _create_mat(Color(0.09, 0.08, 0.07), 0.85)
+	elif who == "driver":
+		mat_shirt = _create_mat(Color(0.64, 0.56, 0.38), 0.78) # Khaki driver shirt
+		mat_pants = _create_mat(Color(0.32, 0.28, 0.20), 0.85)
+		mat_hair = _create_mat(Color(0.28, 0.28, 0.30), 0.85) # Salt-and-pepper uncle
+	else:
+		var palette = {
+			"pax1": [Color(0.72, 0.38, 0.22), Color(0.24, 0.22, 0.20)],
+			"pax2": [Color(0.78, 0.68, 0.52), Color(0.16, 0.22, 0.32)],
+			"pax3": [Color(0.26, 0.44, 0.32), Color(0.20, 0.20, 0.24)],
+			"pax4": [Color(0.58, 0.22, 0.38), Color(0.28, 0.18, 0.22)],
+			"pax5": [Color(0.34, 0.36, 0.54), Color(0.18, 0.18, 0.22)],
+			"pax6": [Color(0.64, 0.50, 0.26), Color(0.22, 0.20, 0.18)]
+		}
+		var pair = palette.get(who, [Color(0.45, 0.45, 0.50), Color(0.2, 0.2, 0.25)])
+		mat_shirt = _create_mat(pair[0], 0.78)
+		mat_pants = _create_mat(pair[1], 0.85)
+		mat_hair = _create_mat(Color(0.10, 0.09, 0.08), 0.85)
+
+	var body = Node3D.new()
+	body.name = "Body"
+	root.add_child(body)
+
+	var hip_off: float = 0.0 if not seated else -0.34
+
+	var head = CSGBox3D.new()
+	head.size = Vector3(0.26, 0.28, 0.26)
+	head.position = Vector3(0.0, 1.54 + hip_off, 0.02 if seated else 0.0)
+	head.material = mat_skin
+	body.add_child(head)
+
+	for ex in [-0.058, 0.058]:
+		var eye = CSGBox3D.new()
+		eye.size = Vector3(0.04, 0.03, 0.015)
+		eye.position = Vector3(ex, 0.02, 0.132)
+		eye.material = mat_dark
+		head.add_child(eye)
+
+	var hair = CSGBox3D.new()
+	hair.size = Vector3(0.29, 0.11, 0.29)
+	hair.position = Vector3(0.0, 1.69 + hip_off, 0.02 if seated else 0.0)
+	hair.material = mat_hair
+	body.add_child(hair)
+
+	var torso = CSGBox3D.new()
+	torso.size = Vector3(0.42, 0.56, 0.24)
+	torso.position = Vector3(0.0, 1.10 + hip_off, 0.0 if not seated else 0.02)
+	torso.material = mat_shirt
+	body.add_child(torso)
+
+	if not seated and who in ["player", "sahil", "aashu"]:
+		var bp_col = Color(0.45, 0.16, 0.16) if who == "sahil" else (Color(0.16, 0.38, 0.25) if who == "aashu" else Color(0.15, 0.28, 0.58))
+		var bp = CSGBox3D.new()
+		bp.size = Vector3(0.36, 0.44, 0.20)
+		bp.position = Vector3(0.0, 1.12, -0.21)
+		bp.material = _create_mat(bp_col, 0.8)
+		body.add_child(bp)
+
+	var arm_l_pivot = Node3D.new()
+	arm_l_pivot.name = "ArmL_Pivot"
+	arm_l_pivot.position = Vector3(-0.27, 1.33 + hip_off, 0.0)
+	body.add_child(arm_l_pivot)
+	var arm_l = CSGBox3D.new()
+	arm_l.size = Vector3(0.12, 0.48, 0.12)
+	arm_l.position = Vector3(0.0, -0.24, 0.0)
+	arm_l.material = mat_shirt
+	arm_l_pivot.add_child(arm_l)
+
+	var arm_r_pivot = Node3D.new()
+	arm_r_pivot.name = "ArmR_Pivot"
+	arm_r_pivot.position = Vector3(0.27, 1.33 + hip_off, 0.0)
+	body.add_child(arm_r_pivot)
+	var arm_r = CSGBox3D.new()
+	arm_r.size = Vector3(0.12, 0.48, 0.12)
+	arm_r.position = Vector3(0.0, -0.24, 0.0)
+	arm_r.material = mat_shirt
+	arm_r_pivot.add_child(arm_r)
+
+	if seated:
+		# Hands resting comfortably on lap / steering wheel!
+		var arm_ang = -1.05 if who == "driver" else -0.58
+		arm_l_pivot.rotation.x = arm_ang
+		arm_r_pivot.rotation.x = arm_ang
+
+		# TRUE SEATED KNEE-BENT LEGS:
+		# Thighs extend cleanly FORWARD (+Z local -> front of bus) along cushion top (Y = 0.49),
+		# Shins hang vertically DOWN to bus floor (Y = 0.05..0.46), Shoes flat on deck!
+		for lx in [-0.11, 0.11]:
+			var thigh = CSGBox3D.new()
+			thigh.size = Vector3(0.145, 0.135, 0.40)
+			thigh.position = Vector3(lx, 0.50, 0.18)
+			thigh.material = mat_pants
+			body.add_child(thigh)
+
+			var shin = CSGBox3D.new()
+			shin.size = Vector3(0.135, 0.41, 0.14)
+			shin.position = Vector3(lx, 0.27, 0.34)
+			shin.material = mat_pants
+			body.add_child(shin)
+
+			var shoe = CSGBox3D.new()
+			shoe.size = Vector3(0.155, 0.095, 0.23)
+			shoe.position = Vector3(lx, 0.048, 0.38)
+			shoe.material = mat_shoe
+			body.add_child(shoe)
+	else:
+		# Standing walking rig
+		for side_info in [[-0.12, "LegL_Pivot"], [0.12, "LegR_Pivot"]]:
+			var lp = Node3D.new()
+			lp.name = side_info[1]
+			lp.position = Vector3(side_info[0], 0.80, 0.0)
+			body.add_child(lp)
+
+			var leg = CSGBox3D.new()
+			leg.size = Vector3(0.15, 0.70, 0.16)
+			leg.position = Vector3(0.0, -0.35, 0.0)
+			leg.material = mat_pants
+			lp.add_child(leg)
+
+			var shoe = CSGBox3D.new()
+			shoe.size = Vector3(0.17, 0.10, 0.24)
+			shoe.position = Vector3(0.0, -0.73, 0.04)
+			shoe.material = mat_shoe
+			lp.add_child(shoe)
+
+	return root
+
+func _animate_limbs(model: Node3D, t: float, moving: bool) -> void:
+	if not model:
+		return
+	var body = model.get_node_or_null("Body")
+	var l_leg = model.get_node_or_null("Body/LegL_Pivot")
+	var r_leg = model.get_node_or_null("Body/LegR_Pivot")
+	var l_arm = model.get_node_or_null("Body/ArmL_Pivot")
+	var r_arm = model.get_node_or_null("Body/ArmR_Pivot")
+	if not l_leg:
+		return
+	if moving:
+		var ang = sin(t * 7.5) * 0.42
+		if body: body.position.y = abs(sin(t * 7.5)) * 0.03
+		l_leg.rotation.x = ang
+		r_leg.rotation.x = -ang
+		if l_arm: l_arm.rotation.x = -ang * 0.75
+		if r_arm: r_arm.rotation.x = ang * 0.75
+	else:
+		if body: body.position.y = lerpf(body.position.y, 0.0, 0.2)
+		l_leg.rotation.x = lerpf(l_leg.rotation.x, 0.0, 0.2)
+		r_leg.rotation.x = lerpf(r_leg.rotation.x, 0.0, 0.2)
+		if l_arm: l_arm.rotation.x = lerpf(l_arm.rotation.x, 0.0, 0.2)
+		if r_arm: r_arm.rotation.x = lerpf(r_arm.rotation.x, 0.0, 0.2)
+
+# ==============================================================
+# 6. UI (HAUNTED BHANGARH OBSIDIAN-GOLD-EMBER THEME)
+# ==============================================================
+func _h_style(variant: String, radius: int = 10, border_w: int = 2) -> StyleBox:
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		return CheckpointManager.make_horror_panel(variant, radius, border_w)
+	var s = StyleBoxFlat.new()
+	s.bg_color = Color(0.08, 0.04, 0.04, 0.94)
+	s.border_color = Color(0.84, 0.58, 0.24, 0.95)
+	s.border_width_left = border_w; s.border_width_top = border_w
+	s.border_width_right = border_w; s.border_width_bottom = border_w
+	s.corner_radius_top_left = radius; s.corner_radius_top_right = radius
+	s.corner_radius_bottom_right = radius; s.corner_radius_bottom_left = radius
+	return s
+
+func _build_ui() -> void:
+	ui_root = CanvasLayer.new()
+	ui_root.name = "BusJourneyHUD"
+	ui_root.layer = 110
+	add_child(ui_root)
+
+	var vig_tex = load("res://textures/vignette.png")
+	if vig_tex:
+		var vig = TextureRect.new()
+		vig.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vig.texture = vig_tex
+		vig.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		vig.stretch_mode = TextureRect.STRETCH_SCALE
+		vig.modulate = Color(1.0, 1.0, 1.0, 0.58)
+		ui_root.add_child(vig)
+
+	mission_banner = PanelContainer.new()
+	mission_banner.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	mission_banner.offset_left = 16
+	mission_banner.offset_top = 10
+	mission_banner.offset_right = 530
+	mission_banner.offset_bottom = 64
+	mission_banner.add_theme_stylebox_override("panel", _h_style("obsidian", 10, 2))
+	ui_root.add_child(mission_banner)
+
+	var b_hb = HBoxContainer.new()
+	b_hb.add_theme_constant_override("separation", 10)
+	mission_banner.add_child(b_hb)
+
+	banner_label = Label.new()
+	banner_label.text = "🚍 भानगढ़ एक्सप्रेस — सफ़र की शुरुआत"
+	banner_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	banner_label.add_theme_font_size_override("font_size", 14)
+	banner_label.add_theme_color_override("font_color", Color(0.98, 0.86, 0.56))
+	b_hb.add_child(banner_label)
+
+	status_badge_lbl = Label.new()
+	status_badge_lbl.text = "🚌 0 KM/H"
+	status_badge_lbl.add_theme_font_size_override("font_size", 14)
+	status_badge_lbl.add_theme_color_override("font_color", Color(1.0, 0.52, 0.28))
+	b_hb.add_child(status_badge_lbl)
+
+	var tools_hb = HBoxContainer.new()
+	tools_hb.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	tools_hb.offset_left = 16
+	tools_hb.offset_top = 70
+	tools_hb.offset_right = 340
+	tools_hb.offset_bottom = 106
+	tools_hb.add_theme_constant_override("separation", 8)
+	ui_root.add_child(tools_hb)
+
+	view_btn = Button.new()
+	view_btn.text = "👁️ VIEW [V]"
+	view_btn.focus_mode = Control.FOCUS_NONE
+	view_btn.add_theme_font_size_override("font_size", 12)
+	view_btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 8, 2))
+	view_btn.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
+	view_btn.pressed.connect(_toggle_view_mode)
+	tools_hb.add_child(view_btn)
+
+	skip_btn = Button.new()
+	skip_btn.text = "⏭️ SKIP DRIVE"
+	skip_btn.focus_mode = Control.FOCUS_NONE
+	skip_btn.visible = false
+	skip_btn.add_theme_font_size_override("font_size", 12)
+	skip_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 8, 2))
+	skip_btn.add_theme_color_override("font_color", Color(1.0, 0.92, 0.82))
+	skip_btn.pressed.connect(_skip_to_breakdown)
+	tools_hb.add_child(skip_btn)
+
+	interact_btn = Button.new()
+	interact_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	interact_btn.offset_left = -225
+	interact_btn.offset_top = -175
+	interact_btn.offset_right = 225
+	interact_btn.offset_bottom = -120
+	interact_btn.visible = false
+	interact_btn.focus_mode = Control.FOCUS_NONE
+	interact_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 12, 2))
+	interact_btn.add_theme_stylebox_override("hover", _h_style("crimson_glow", 12, 3))
+	interact_btn.pressed.connect(_trigger_interaction)
+	ui_root.add_child(interact_btn)
+
+	interact_label = Label.new()
+	interact_label.set_anchors_preset(Control.PRESET_FULL_RECT)
+	interact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	interact_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	interact_label.add_theme_font_size_override("font_size", 16)
+	interact_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.82))
+	interact_btn.add_child(interact_label)
+
+	toast_panel = PanelContainer.new()
+	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_panel.offset_left = -310
+	toast_panel.offset_top = 74
+	toast_panel.offset_right = 310
+	toast_panel.offset_bottom = 128
+	toast_panel.visible = false
+	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_panel.add_theme_stylebox_override("panel", _h_style("gold_plaque", 10, 2))
+	ui_root.add_child(toast_panel)
+
+	toast_label = Label.new()
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast_label.add_theme_font_size_override("font_size", 15)
+	toast_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.72))
+	toast_panel.add_child(toast_label)
+
+	subtitle_panel = PanelContainer.new()
+	subtitle_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	subtitle_panel.offset_left = 48
+	subtitle_panel.offset_top = -156
+	subtitle_panel.offset_right = -48
+	subtitle_panel.offset_bottom = -18
+	subtitle_panel.visible = false
+	subtitle_panel.add_theme_stylebox_override("panel", _h_style("parchment_tex", 12, 2))
+	subtitle_panel.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_advance_dialogue()
+		elif ev is InputEventScreenTouch and ev.pressed:
+			_advance_dialogue()
+	)
+	ui_root.add_child(subtitle_panel)
+
+	var sub_hb = HBoxContainer.new()
+	sub_hb.add_theme_constant_override("separation", 16)
+	subtitle_panel.add_child(sub_hb)
+
+	avatar_rect = TextureRect.new()
+	avatar_rect.custom_minimum_size = Vector2(88, 88)
+	avatar_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	avatar_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	sub_hb.add_child(avatar_rect)
+
+	var sub_vb = VBoxContainer.new()
+	sub_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sub_vb.add_theme_constant_override("separation", 4)
+	sub_hb.add_child(sub_vb)
+
+	speaker_label = Label.new()
+	speaker_label.add_theme_font_size_override("font_size", 16)
+	sub_vb.add_child(speaker_label)
+
+	dialogue_label = Label.new()
+	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_label.add_theme_font_size_override("font_size", 18)
+	dialogue_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.88))
+	sub_vb.add_child(dialogue_label)
+
+	advance_tip = Label.new()
+	advance_tip.text = "▶ [TAP / CLICK / SPACE TO CONTINUE]"
+	advance_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	advance_tip.add_theme_font_size_override("font_size", 12)
+	advance_tip.add_theme_color_override("font_color", Color(0.96, 0.78, 0.42))
+	sub_vb.add_child(advance_tip)
+
+	end_card = PanelContainer.new()
+	end_card.set_anchors_preset(Control.PRESET_CENTER)
+	end_card.offset_left = -335
+	end_card.offset_top = -175
+	end_card.offset_right = 335
+	end_card.offset_bottom = 175
+	end_card.visible = false
+	end_card.add_theme_stylebox_override("panel", _h_style("parchment_tex", 14, 3))
+	ui_root.add_child(end_card)
+
+	var ec_vb = VBoxContainer.new()
+	ec_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	ec_vb.add_theme_constant_override("separation", 14)
+	end_card.add_child(ec_vb)
+
+	var ec_title = Label.new()
+	ec_title.text = "🔱 TO BE CONTINUED — घने जंगल में फँसे!"
+	ec_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ec_title.add_theme_font_size_override("font_size", 21)
+	ec_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
+	ec_vb.add_child(ec_title)
+
+	var ec_desc = Label.new()
+	ec_desc.text = "भानगढ़ एक्सप्रेस बस घने अँधेरे जंगल के बीचों-बीच खराब होकर रुक गई है।\nसभी यात्री और तीनों दोस्त नीचे उतर आए हैं—कोई सिग्नल या मैकेनिक नहीं है।\nआज रात किसी भी हाल में भानगढ़ पहुँचना ज़रूरी है... आगे क्या होगा?!"
+	ec_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ec_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ec_desc.add_theme_font_size_override("font_size", 15)
+	ec_desc.add_theme_color_override("font_color", Color(0.96, 0.90, 0.82))
+	ec_vb.add_child(ec_desc)
+
+	var ec_btns = HBoxContainer.new()
+	ec_btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	ec_btns.add_theme_constant_override("separation", 16)
+	ec_vb.add_child(ec_btns)
+
+	var replay_btn = Button.new()
+	replay_btn.text = "🔄 REPLAY CHAPTER 9"
+	replay_btn.custom_minimum_size = Vector2(215, 48)
+	replay_btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 10, 2))
+	replay_btn.add_theme_color_override("font_color", Color(0.98, 0.88, 0.62))
+	replay_btn.pressed.connect(func(): get_tree().reload_current_scene())
+	ec_btns.add_child(replay_btn)
+
+	var menu_btn = Button.new()
+	menu_btn.text = "🏛️ STORY CHECKPOINTS"
+	menu_btn.custom_minimum_size = Vector2(245, 48)
+	menu_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 10, 2))
+	menu_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.86))
+	menu_btn.pressed.connect(func():
+		if CheckpointManager:
+			CheckpointManager.open_menu()
+	)
+	ec_btns.add_child(menu_btn)
+
+# ==============================================================
+# 7. STORY PHASES & CINEMATIC -> INTERACTIVE FLOW
+# ==============================================================
+func _apply_seat_camera() -> void:
+	if seat_view_fp:
+		# Seated in Row 3 Window Seat (-0.84, 1.08, -0.01) looking at window & friends!
+		player_root.position = Vector3(-0.84, BUS_FLOOR_Y, -0.01)
+		player_root.rotation.y = 0.0
+		cam_pivot.position = Vector3(0.0, 1.18, 0.0)
+		cam.position = Vector3.ZERO
+		if seated_player: seated_player.visible = false
+	else:
+		# Aisle Cabin Camera showing all 3 friends properly seated + window jungle!
+		player_root.position = Vector3(0.18, BUS_FLOOR_Y, 1.45)
+		player_root.rotation.y = 0.16
+		cam_pivot.position = Vector3(0.0, 1.28, 0.0)
+		cam.position = Vector3.ZERO
+		if seated_player: seated_player.visible = true
+
+func _start_board_and_depart() -> void:
+	current_phase = Phase.BOARD_AND_DEPART
+	seat_view_fp = false # Start in cabin aisle angle so you see Sahil, Aashutosh & YOU sitting nicely on seats!
+	look_yaw = 0.05
+	look_pitch = -0.08
+	_apply_seat_camera()
+
+	# Door starts slightly ajar, then closes as bus departs!
+	if door_leaf_f: door_leaf_f.rotation_degrees.y = -50.0
+	if door_leaf_r: door_leaf_r.rotation_degrees.y = 50.0
+	await get_tree().create_timer(0.6).timeout
+	_set_bus_door_open(false)
+
+	if audio_horn and audio_horn.stream:
+		audio_horn.play()
+	if audio_engine_start and audio_engine_start.stream:
+		audio_engine_start.play()
+	await get_tree().create_timer(0.9).timeout
+	if audio_engine and audio_engine.stream:
+		audio_engine.play()
+
+	bus_speed = 8.0
+	target_bus_speed = 19.0
+
+	_run_dialogue_sequence([
+		{
+			"speaker": "🧢 साहिल (SAHIL) — [बगल की सीट पर बैठते हुए]",
+			"avatar": tex_avatar_sahil,
+			"color": Color(1.0, 0.85, 0.30),
+			"voice": "bj_board_sahil",
+			"text": "\"आओ भाई, तीनों विंडो के पास वाली सीटों पर बैठ जाओ! बस अब निकलने वाली है!\""
+		},
+		{
+			"speaker": "👓 आशुतोष (AASHUTOSH) — [आगे वाली विंडो सीट से]",
+			"avatar": tex_avatar_aashu,
+			"color": Color(0.45, 0.82, 1.0),
+			"voice": "bj_board_aashu",
+			"text": "\"हाँ, मैंने बैग ऊपर रैक पर रख दिया है। खिड़की से देखो—बाहर घना जंगल शुरू होने वाला है!\""
+		}
+	], _begin_jungle_drive)
+
+func _begin_jungle_drive() -> void:
+	current_phase = Phase.JUNGLE_DRIVE
+	drive_elapsed = 0.0
+	drive_dialog_step = 0
+	target_bus_speed = 23.0
+	seat_view_fp = true
+	look_yaw = 1.15 # Turn head left toward the barred sliding bus window + rushing forest!
+	look_pitch = -0.02
+	_apply_seat_camera()
+	skip_btn.visible = true
+	banner_label.text = "🌲 घने जंगल के रास्ते भानगढ़ की ओर (खिड़की से बाहर देखें)"
+	_show_toast("👀 ड्रैग करके खिड़की के बाहर का जंगल देखें या [V] से सीट/केबिन व्यू बदलें!", 4.5)
+
+func _skip_to_breakdown() -> void:
+	if current_phase != Phase.JUNGLE_DRIVE:
+		return
+	_trigger_breakdown_event()
+
+func _trigger_breakdown_event() -> void:
+	if is_broken_down:
+		return
+	is_broken_down = true
+	current_phase = Phase.BREAKDOWN_EVENT
+	skip_btn.visible = false
+	if subtitle_panel: subtitle_panel.visible = false
+	if audio_voice: audio_voice.stop()
+
+	banner_label.text = "⚠️ अरे! बस का इंजन खराब हो गया..."
+	if audio_flicker and audio_flicker.stream:
+		audio_flicker.play()
+
+	# Sputter engine & drop speed smoothly to zero!
+	if audio_engine:
+		var tw_a = create_tween()
+		tw_a.tween_property(audio_engine, "pitch_scale", 0.35, 2.2)
+		tw_a.tween_callback(func(): audio_engine.stop())
+	if audio_power_cut and audio_power_cut.stream:
+		audio_power_cut.play()
+
+	target_bus_speed = 0.0
+	var tw_spd = create_tween()
+	tw_spd.tween_property(self, "bus_speed", 0.0, 2.8).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+	# Switch cabin lights dim & pop open smoking front hood!
+	for ol in interior_lights:
+		ol.light_energy = 0.45
+	if hood_pivot:
+		var tw_h = create_tween()
+		tw_h.tween_interval(1.6)
+		tw_h.tween_property(hood_pivot, "rotation_degrees:x", -24.0, 0.8)
+
+	for sp in smoke_puffs:
+		sp["node"].visible = true
+
+	await get_tree().create_timer(2.6).timeout
+	_set_bus_door_open(true)
+
+	_run_dialogue_sequence([
+		{
+			"speaker": "🚌 ड्राइवर चाचा (DRIVER) — [इंजन बंद होते ही]",
+			"avatar": tex_avatar_mission,
+			"color": Color(1.0, 0.62, 0.28),
+			"voice": "bj_breakdown_driver",
+			"text": "\"अरे अरे! इंजन बहुत गरम हो गया और आगे से धुआँ निकल रहा है! लगता है रेडिएटर फट गया... सभी यात्री कृपया नीचे उतरें!\""
+		},
+		{
+			"speaker": "👓 आशुतोष (AASHUTOSH) — [सीट से उठते हुए]",
+			"avatar": tex_avatar_aashu,
+			"color": Color(0.45, 0.82, 1.0),
+			"voice": "bj_breakdown_aashu",
+			"text": "\"क्या?! बस बीच जंगल में खराब हो गई?! चलो दरवाज़े से नीचे उतरकर देखते हैं!\""
+		}
+	], _enter_disembark_interactive)
+
+func _enter_disembark_interactive() -> void:
+	current_phase = Phase.DISEMBARK_AND_EXPLORE
+	if CheckpointManager:
+		CheckpointManager.set_controls_suppressed(false)
+
+	# Switch seated people out -> Driver & Passengers disembarked outside on jungle roadside!
+	if seated_player: seated_player.visible = false
+	if seated_sahil: seated_sahil.visible = false
+	if seated_aashu: seated_aashu.visible = false
+	if seated_driver: seated_driver.visible = false
+	for sp in seated_passengers:
+		sp.visible = false
+
+	if standing_driver: standing_driver.visible = true
+	for sp in standing_passengers:
+		sp.visible = true
+	if standing_sahil: standing_sahil.visible = true
+	if standing_aashu: standing_aashu.visible = true
+	if friends_beacon: friends_beacon.visible = true
+
+	# Place Player standing in the aisle ready to walk out the open bus door!
+	is_first_person = false
+	player_pos = Vector3(0.0, BUS_FLOOR_Y, -1.6)
+	player_yaw = 0.0 # Facing -Z toward front open doorway
+	player_root.position = player_pos
+	player_root.rotation.y = player_yaw
+	cam_pivot.position = Vector3(0.0, 1.56, 0.0)
+	cam.position = Vector3(0.0, 0.20, 2.2)
+	look_pitch = -0.10
+	cam_pivot.rotation.x = look_pitch
+	if player_visual: player_visual.visible = true
+	if player_flashlight: player_flashlight.visible = flashlight_on
+
+	banner_label.text = "🚪 खुले दरवाज़े से बस के नीचे उतरें और बाहर दोस्तों से बात करें"
+	status_badge_lbl.text = "🔦 [E] ACTION | [F] TORCH"
+	_show_toast("🚶 आगे खुले दरवाज़े की सीढ़ियों से नीचे जंगल की सड़क पर उतरें (या पास जाकर [E] दबाएँ)!", 5.0)
+
+func _start_stuck_convo() -> void:
+	current_phase = Phase.STUCK_CONVO
+	if CheckpointManager:
+		CheckpointManager.set_controls_suppressed(true)
+	if interact_btn: interact_btn.visible = false
+	if friends_beacon: friends_beacon.visible = false
+
+	player_pos = pos_friends_gather + Vector3(0.0, 0.0, 1.55)
+	player_yaw = 0.0
+	player_root.position = player_pos
+	player_root.rotation.y = player_yaw
+	if is_first_person:
+		_toggle_view_mode()
+	cam.position = Vector3(0.32, 0.24, 2.75)
+
+	standing_sahil.rotation.y = atan2(player_pos.x - standing_sahil.position.x, player_pos.z - standing_sahil.position.z)
+	standing_aashu.rotation.y = atan2(player_pos.x - standing_aashu.position.x, player_pos.z - standing_aashu.position.z)
+
+	banner_label.text = "🌲 घना जंगल — तीनों दोस्त आगे के रास्ते पर चर्चा करते हुए"
+	status_badge_lbl.text = "💬 STORY"
+
+	_run_dialogue_sequence([
+		{
+			"speaker": "🧢 साहिल (SAHIL) — [सड़क के चारों ओर अँधेरा देखते हुए]",
+			"avatar": tex_avatar_sahil,
+			"color": Color(1.0, 0.85, 0.30),
+			"voice": "bj_stuck_sahil",
+			"text": "\"यार... हमारी बस बीच घने जंगल में ही खराब हो गई! आसपास न कोई गाँव है, न किसी गाड़ी का नामोनिशान...\""
+		},
+		{
+			"speaker": "👓 आशुतोष (AASHUTOSH) — [फ़ोन का नेटवर्क चेक करते हुए]",
+			"avatar": tex_avatar_aashu,
+			"color": Color(0.45, 0.82, 1.0),
+			"voice": "bj_stuck_aashu",
+			"text": "\"और फ़ोन में भी एक भी सिग्नल नहीं आ रहा! सारे यात्री भी यहीं परेशान खड़े हैं...\""
+		},
+		{
+			"speaker": "🎒 तू (YOU / खिलाड़ी) — [गंभीर होकर]",
+			"avatar": tex_avatar_player,
+			"color": Color(0.35, 0.95, 1.0),
+			"voice": "bj_stuck_player",
+			"text": "\"भाई, अब क्या करेंगे?! हमारा आज रात को भानगढ़ पहुँचना बहुत ज़रूरी है—कृपाल अकेला उस खौफनाक जगह में फँसा है! अब हम क्या करेंगे?!\""
+		}
+	], _finish_chapter)
+
+func _finish_chapter() -> void:
+	current_phase = Phase.MISSION_COMPLETE
+	if CheckpointManager:
+		CheckpointManager.set_controls_suppressed(true)
+	end_card.visible = true
+
+# ==============================================================
+# 8. DIALOGUE ENGINE & TOASTS
+# ==============================================================
+func _run_dialogue_sequence(lines: Array[Dictionary], on_done: Callable) -> void:
+	active_dialogues = lines
+	dialogue_idx = 0
+	dialogue_done_callback = on_done
+	_show_current_dialogue()
+
+func _show_current_dialogue() -> void:
+	if dialogue_idx >= active_dialogues.size():
+		if subtitle_panel: subtitle_panel.visible = false
+		if audio_voice: audio_voice.stop()
+		can_advance_dialogue = false
+		if dialogue_done_callback.is_valid():
+			dialogue_done_callback.call()
+		return
+
+	can_advance_dialogue = false
+	var d = active_dialogues[dialogue_idx]
+	subtitle_panel.visible = true
+	speaker_label.text = d["speaker"]
+	speaker_label.add_theme_color_override("font_color", d["color"])
+	dialogue_label.text = d["text"]
+	avatar_rect.texture = d["avatar"]
+
+	if d.get("voice", "") != "":
+		_play_voice(d["voice"])
+	else:
+		_play_click(1.05)
+
+	await get_tree().create_timer(0.35).timeout
+	can_advance_dialogue = true
+
+func _advance_dialogue() -> void:
+	if not can_advance_dialogue:
+		return
+	dialogue_idx += 1
+	_show_current_dialogue()
+
+func _show_toast(msg: String, duration: float = 3.5) -> void:
+	if not toast_panel or not toast_label:
+		return
+	toast_label.text = msg
+	toast_panel.visible = true
+	toast_timer = duration
+
+# ==============================================================
+# 9. INPUT, CAMERA LOOK, DRIVING LOOP & WALKABLE BUS/FOREST PHYSICS
+# ==============================================================
+func _input(event: InputEvent) -> void:
+	if subtitle_panel and subtitle_panel.visible and can_advance_dialogue:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER]:
+			_advance_dialogue()
+			get_viewport().set_input_as_handled()
+			return
+
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_V:
+			_toggle_view_mode()
+		elif event.keycode == KEY_E and current_phase == Phase.DISEMBARK_AND_EXPLORE:
+			_trigger_interaction()
+		elif event.keycode == KEY_F and current_phase == Phase.DISEMBARK_AND_EXPLORE:
+			flashlight_on = not flashlight_on
+			if player_flashlight: player_flashlight.visible = flashlight_on
+			_play_click(1.25)
+
+	if current_phase in [Phase.JUNGLE_DRIVE, Phase.DISEMBARK_AND_EXPLORE]:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed and event.position.y > 110 and event.position.y < 540:
+				is_dragging_look = true
+			elif not event.pressed:
+				is_dragging_look = false
+		elif event is InputEventMouseMotion and is_dragging_look:
+			if current_phase == Phase.JUNGLE_DRIVE:
+				look_yaw = clampf(look_yaw - event.relative.x * 0.0045, -1.6, 1.8)
+				look_pitch = clampf(look_pitch - event.relative.y * 0.0035, -0.45, 0.35)
+			else:
+				player_yaw -= event.relative.x * 0.0045
+				look_pitch = clampf(look_pitch - event.relative.y * 0.0035, -0.55, 0.38)
+		elif event is InputEventScreenTouch:
+			if event.pressed and drag_touch_id == -1 and event.position.x > 290 and event.position.x < 940 and event.position.y > 110:
+				drag_touch_id = event.index
+			elif not event.pressed and event.index == drag_touch_id:
+				drag_touch_id = -1
+		elif event is InputEventScreenDrag and event.index == drag_touch_id:
+			if current_phase == Phase.JUNGLE_DRIVE:
+				look_yaw = clampf(look_yaw - event.relative.x * 0.0055, -1.6, 1.8)
+				look_pitch = clampf(look_pitch - event.relative.y * 0.004, -0.45, 0.35)
+			else:
+				player_yaw -= event.relative.x * 0.0055
+				look_pitch = clampf(look_pitch - event.relative.y * 0.004, -0.55, 0.38)
+
+func _toggle_view_mode() -> void:
+	if current_phase in [Phase.BOARD_AND_DEPART, Phase.JUNGLE_DRIVE]:
+		seat_view_fp = not seat_view_fp
+		_apply_seat_camera()
+	elif current_phase == Phase.DISEMBARK_AND_EXPLORE:
+		is_first_person = not is_first_person
+		if player_visual:
+			player_visual.visible = not is_first_person
+		cam.position = Vector3(0.0, 0.04, -0.05) if is_first_person else Vector3(0.0, 0.20, 2.2)
+
+func _process(delta: float) -> void:
+	anim_time += delta
+
+	if toast_timer > 0.0:
+		toast_timer -= delta
+		if toast_timer <= 0.0 and toast_panel:
+			toast_panel.visible = false
+
+	# Scroll Night Jungle chunks smoothly past the bus!
+	if bus_speed > 0.05:
+		bus_speed = lerpf(bus_speed, target_bus_speed, delta * 1.4)
+		var dz = bus_speed * delta
+		for ch in jungle_chunks:
+			ch.position.z += dz
+			if ch.position.z > 96.0:
+				ch.position.z -= float(CHUNK_COUNT) * CHUNK_LEN
+		# Spin bus wheels realistically
+		for wm in wheel_meshes:
+			wm.rotate_x(-dz / 0.48)
+		# Gentle suspension sway
+		if bus_body:
+			bus_body.position.y = sin(anim_time * 9.5) * 0.018
+			bus_body.rotation.z = sin(anim_time * 3.1) * 0.008
+		if steering_wheel:
+			steering_wheel.rotation.y = sin(anim_time * 1.6) * 0.14
+	else:
+		if bus_body:
+			bus_body.position.y = lerpf(bus_body.position.y, 0.0, delta * 4.0)
+			bus_body.rotation.z = lerpf(bus_body.rotation.z, 0.0, delta * 4.0)
+
+	# Breakdown Hazard Blinkers + Radiator Smoke Puffs!
+	if is_broken_down:
+		hazard_timer += delta
+		if hazard_timer >= 0.45:
+			hazard_timer = 0.0
+			hazard_on = not hazard_on
+			for hm in hazard_meshes:
+				hm.material = _create_mat(
+					Color(1.0, 0.55, 0.08) if hazard_on else Color(0.28, 0.10, 0.02),
+					0.2, 0.0,
+					Color(1.0, 0.45, 0.04) if hazard_on else Color.BLACK,
+					3.5 if hazard_on else 0.0
+				)
+			for hl in hazard_lights:
+				hl.light_energy = 2.4 if hazard_on else 0.0
+
+		for sp in smoke_puffs:
+			sp["t"] += delta * 0.85
+			if sp["t"] > 2.6:
+				sp["t"] = 0.0
+			var p_node: CSGSphere3D = sp["node"]
+			var frac = sp["t"] / 2.6
+			p_node.position = Vector3(sp["ox"] + sin(anim_time * 2.0 + sp["ox"]) * 0.25, 1.38 + frac * 2.2, -5.50 - frac * 0.45)
+			var sc = 0.45 + frac * 1.45
+			p_node.scale = Vector3(sc, sc, sc)
+
+	if friends_beacon and friends_beacon.visible:
+		friends_beacon.scale.x = 1.0 + sin(anim_time * 3.5) * 0.14
+		friends_beacon.scale.z = friends_beacon.scale.x
+
+	# Phase-specific updates
+	if current_phase in [Phase.BOARD_AND_DEPART, Phase.JUNGLE_DRIVE]:
+		player_root.rotation.y = look_yaw
+		cam_pivot.rotation.x = look_pitch
+		if current_phase == Phase.JUNGLE_DRIVE:
+			drive_elapsed += delta
+			status_badge_lbl.text = "🌲 %d KM/H | %ds" % [int(bus_speed * 2.4), max(0, 15 - int(drive_elapsed))]
+			if drive_elapsed >= 2.8 and drive_dialog_step == 0:
+				drive_dialog_step = 1
+				_trigger_single_bubble("🎒 तू (YOU / खिलाड़ी)", tex_avatar_player, Color(0.35, 0.95, 1.0), "bj_drive_player", "\"देखो भाई! शहर छूट गया और अब दोनों तरफ सिर्फ़ घना अँधेरा जंगल है... हवा भी कितनी ठंडी हो गई है!\"")
+			elif drive_elapsed >= 8.5 and drive_dialog_step == 1:
+				drive_dialog_step = 2
+				_trigger_single_bubble("🧢 साहिल (SAHIL)", tex_avatar_sahil, Color(1.0, 0.85, 0.30), "bj_drive_sahil", "\"भानगढ़ वाला हाईवे सुनसान होता है भाई... बस इसी तरह चलती रहे तो आधी रात से पहले ही पहुँच जाएंगे!\"")
+			elif drive_elapsed >= 14.5:
+				_trigger_breakdown_event()
+
+	elif current_phase == Phase.DISEMBARK_AND_EXPLORE:
+		_handle_explore_movement(delta)
+		_update_explore_prompts()
+
+func _trigger_single_bubble(spk: String, av: Texture2D, col: Color, v_key: String, txt: String) -> void:
+	if not subtitle_panel:
+		return
+	subtitle_panel.visible = true
+	speaker_label.text = spk
+	speaker_label.add_theme_color_override("font_color", col)
+	dialogue_label.text = txt
+	avatar_rect.texture = av
+	can_advance_dialogue = false
+	_play_voice(v_key)
+	await get_tree().create_timer(4.6).timeout
+	if current_phase == Phase.JUNGLE_DRIVE and dialogue_label.text == txt:
+		subtitle_panel.visible = false
+
+func _handle_explore_movement(delta: float) -> void:
+	var input_dir = Vector2.ZERO
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Input.is_action_pressed("move_left") or Input.is_action_pressed("ui_left"):
+		input_dir.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or Input.is_action_pressed("move_right") or Input.is_action_pressed("ui_right"):
+		input_dir.x += 1.0
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or Input.is_action_pressed("move_forward") or Input.is_action_pressed("ui_up"):
+		input_dir.y -= 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_action_pressed("move_backward") or Input.is_action_pressed("ui_down"):
+		input_dir.y += 1.0
+
+	player_root.rotation.y = player_yaw
+	cam_pivot.rotation.x = look_pitch
+
+	var is_moving = input_dir.length() > 0.05
+	if is_moving:
+		input_dir = input_dir.normalized()
+		var basis_fwd = player_root.transform.basis * Vector3(input_dir.x, 0.0, input_dir.y)
+		var spd = SPRINT_SPEED if (Input.is_key_pressed(KEY_SHIFT) or Input.is_action_pressed("sprint")) else WALK_SPEED
+		var next_pos = player_pos + basis_fwd * spd * delta
+		player_pos = _clamp_bus_and_forest_walk(next_pos)
+		player_root.position = player_pos
+
+		if not is_first_person:
+			var move_yaw = atan2(basis_fwd.x, basis_fwd.z) - player_yaw
+			player_visual.rotation.y = lerp_angle(player_visual.rotation.y, move_yaw, delta * 10.0)
+
+		if audio_footstep and audio_footstep.stream and not audio_footstep.playing:
+			audio_footstep.pitch_scale = randf_range(0.92, 1.08)
+			audio_footstep.play()
+
+		if not player_exited_bus and player_pos.y < 0.20 and player_pos.x < -1.45:
+			player_exited_bus = true
+			banner_label.text = "🌲 यात्री व ड्राइवर से बात करें — फिर साहिल और आशुतोष के पास जाएँ!"
+			_show_toast("🔦 जंगल में बस के आगे खड़े साहिल और आशुतोष से बात करें (या पहले ड्राइवर/यात्रियों से पूछें)!", 4.5)
+	else:
+		if not is_first_person:
+			player_visual.rotation.y = lerp_angle(player_visual.rotation.y, PI, delta * 6.0)
+
+	_animate_limbs(player_visual, anim_time, is_moving)
+
+func _clamp_bus_and_forest_walk(pos: Vector3) -> Vector3:
+	var p2 = Vector2(pos.x, pos.z)
+	var cur_on_bus = (player_pos.y > 0.35) or (p2.x > -1.35 and p2.x < 0.35 and p2.y > -4.6 and p2.y < 3.4)
+
+	# Doorway Stairwell Ramp Zone (seamlessly bridges Aisle X=-0.22 down to Road X=-1.65)
+	var ramp_zone := Rect2(-1.65, DOOR_Z_MIN, 1.45, DOOR_Z_MAX - DOOR_Z_MIN)
+	if ramp_zone.has_point(p2) and (player_pos.y > 0.05 or p2.x > -1.55):
+		var t = clampf((p2.x - (-1.65)) / (-0.22 - (-1.65)), 0.0, 1.0)
+		return Vector3(p2.x, t * BUS_FLOOR_Y, p2.y)
+
+	# Inside Bus Aisle Zone
+	var aisle_zone := Rect2(-0.24, -4.45, 0.48, 7.65)
+	if player_pos.y > 0.72 and not player_exited_bus:
+		if ramp_zone.has_point(p2):
+			var t = clampf((p2.x - (-1.65)) / (-0.22 - (-1.65)), 0.0, 1.0)
+			return Vector3(p2.x, t * BUS_FLOOR_Y, p2.y)
+		var cx = clampf(p2.x, aisle_zone.position.x, aisle_zone.end.x)
+		var cz = clampf(p2.y, aisle_zone.position.y, aisle_zone.end.y)
+		return Vector3(cx, BUS_FLOOR_Y, cz)
+
+	# Outside Dark Forest Road Zone (collides cleanly around Bus Body)
+	p2.x = clampf(p2.x, ROAD_WALK_BOUNDS.position.x, ROAD_WALK_BOUNDS.end.x)
+	p2.y = clampf(p2.y, ROAD_WALK_BOUNDS.position.y, ROAD_WALK_BOUNDS.end.y)
+
+	if BUS_OUTSIDE_COLLIDER.has_point(p2) and not cur_on_bus:
+		var d_left = absf(p2.x - BUS_OUTSIDE_COLLIDER.position.x)
+		var d_right = absf(p2.x - BUS_OUTSIDE_COLLIDER.end.x)
+		var d_top = absf(p2.y - BUS_OUTSIDE_COLLIDER.position.y)
+		var d_bot = absf(p2.y - BUS_OUTSIDE_COLLIDER.end.y)
+		var m = minf(minf(d_left, d_right), minf(d_top, d_bot))
+		if m == d_left: p2.x = BUS_OUTSIDE_COLLIDER.position.x - 0.05
+		elif m == d_right: p2.x = BUS_OUTSIDE_COLLIDER.end.x + 0.05
+		elif m == d_top: p2.y = BUS_OUTSIDE_COLLIDER.position.y - 0.05
+		else: p2.y = BUS_OUTSIDE_COLLIDER.end.y + 0.05
+
+	return Vector3(p2.x, 0.0, p2.y)
+
+func _update_explore_prompts() -> void:
+	active_interact_id = ""
+	var p_txt = ""
+
+	if not player_exited_bus and player_pos.distance_to(Vector3(-0.9, BUS_FLOOR_Y, -4.0)) < 2.2:
+		active_interact_id = "exit_door"
+		p_txt = "🚪 [E] बस से नीचे जंगल की सड़क पर उतरें"
+	elif player_exited_bus:
+		if player_pos.distance_to(pos_friends_gather) < 2.8:
+			active_interact_id = "talk_friends"
+			p_txt = "🗣️ [E] साहिल और आशुतोष से बात करें (आगे क्या करें?)"
+		elif player_pos.distance_to(pos_driver_out) < 2.5:
+			active_interact_id = "talk_driver"
+			p_txt = "🧑‍✈️ [E] ड्राइवर चाचा से पूछें (बस कैसे खराब हुई?)"
+		elif player_pos.distance_to(pos_passengers_out) < 2.8:
+			active_interact_id = "talk_passengers"
+			p_txt = "👥 [E] परेशान यात्रियों से बात करें"
+		elif player_pos.distance_to(pos_hood_out) < 2.5:
+			active_interact_id = "check_engine"
+			p_txt = "🔧 [E] धुआँ देते इंजन को देखें"
+
+	if active_interact_id != "":
+		interact_btn.visible = true
+		interact_label.text = p_txt
+	else:
+		interact_btn.visible = false
+
+func _trigger_interaction() -> void:
+	if active_interact_id == "":
+		return
+	_play_click(1.15)
+	if active_interact_id == "exit_door":
+		player_exited_bus = true
+		player_pos = Vector3(-2.15, 0.0, -4.0)
+		player_root.position = player_pos
+		banner_label.text = "🌲 यात्री व ड्राइवर से बात करें — फिर साहिल और आशुतोष के पास जाएँ!"
+		_show_toast("🔦 आगे हेडलाइट के पास साहिल और आशुतोष खड़े हैं—या ड्राइवर/यात्रियों से बात करें!", 4.2)
+	elif active_interact_id == "talk_driver":
+		talked_driver = true
+		_play_voice("bj_npc_driver")
+		_show_toast("🧑‍✈️ ड्राइवर: \"बेटा रेडिएटर फट गया और नेटवर्क भी नहीं है! सुबह से पहले कोई मदद नहीं मिलेगी!\"", 5.0)
+	elif active_interact_id == "talk_passengers":
+		talked_passenger = true
+		_play_voice("bj_npc_passenger")
+		_show_toast("👩 यात्री: \"हे भगवान! यह भानगढ़ वाला घना जंगल है... रात के समय यहाँ फँसना बहुत डरावना है!\"", 5.0)
+	elif active_interact_id == "check_engine":
+		checked_engine = true
+		_show_toast("🔧 इंजन से तेज़ भाप और काला धुआँ निकल रहा है — बस अब आगे एक इंच भी नहीं चल सकती!", 4.0)
+	elif active_interact_id == "talk_friends":
+		_start_stuck_convo()

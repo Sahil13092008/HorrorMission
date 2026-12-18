@@ -1876,11 +1876,11 @@ func _build_ui() -> void:
 	ec_btns.add_child(replay_btn)
 
 	next_btn = Button.new()
-	next_btn.text = "🏰 TO BE CONTINUED (CHAPTER 1)"
-	next_btn.custom_minimum_size = Vector2(280, 48)
+	next_btn.text = "🚍 BOARD BHANGARH BUS (CHAPTER 9)"
+	next_btn.custom_minimum_size = Vector2(300, 48)
 	next_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 10, 2))
 	next_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.86))
-	next_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/classroom.tscn"))
+	next_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/bus_journey.tscn"))
 	ec_btns.add_child(next_btn)
 
 # ==============================================================
