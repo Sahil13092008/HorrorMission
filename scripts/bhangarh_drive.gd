@@ -319,11 +319,14 @@ func _make_blood_warning_tex() -> ImageTexture:
 				col = col.lerp(Color(0.24, 0.12, 0.08), 0.42)
 			img.set_pixel(x, y, Color(clampf(col.r + rust, 0.0, 1.0), clampf(col.g + rust, 0.0, 1.0), clampf(col.b + rust, 0.0, 1.0), 1.0))
 
-	# Draw blood splatters and dripping streaks across the metal signboard
-	for _s in range(42):
-		var cx = rng.randi_range(28, w - 28)
-		var cy = rng.randi_range(24, h - 50)
-		var rad = rng.randi_range(6, 22)
+	# Draw blood splatters along edges/top/bottom so text & arrow stay terrifying & legible
+	for _s in range(36):
+		var cx = rng.randi_range(16, w - 16)
+		var cy = rng.randi_range(10, 62) if rng.randf() < 0.65 else rng.randi_range(h - 70, h - 18)
+		if rng.randf() < 0.35:
+			cx = rng.randi_range(14, 72) if rng.randf() < 0.5 else rng.randi_range(w - 72, w - 14)
+			cy = rng.randi_range(16, h - 24)
+		var rad = rng.randi_range(6, 20)
 		for dy in range(-rad, rad + 1):
 			for dx in range(-rad, rad + 1):
 				var px = cx + dx
@@ -332,9 +335,9 @@ func _make_blood_warning_tex() -> ImageTexture:
 					var d = sqrt(float(dx * dx + dy * dy))
 					if d <= float(rad) * rng.randf_range(0.65, 1.05):
 						var dark = rng.randf_range(0.0, 0.18)
-						img.set_pixel(px, py, Color(0.55 - dark, 0.02, 0.02, 1.0))
+						img.set_pixel(px, py, Color(0.56 - dark, 0.02, 0.02, 1.0))
 		# Vertical blood drip from splatter
-		var drip_len = rng.randi_range(18, 92)
+		var drip_len = rng.randi_range(24, 98)
 		var drip_w = rng.randi_range(2, 5)
 		for dy in range(drip_len):
 			var py = cy + dy
@@ -345,15 +348,16 @@ func _make_blood_warning_tex() -> ImageTexture:
 					var fade = clampf(1.0 - float(dy) / float(drip_len) * 0.4, 0.45, 1.0)
 					img.set_pixel(px, py, Color(0.48 * fade, 0.015, 0.015, 1.0))
 
-	# Painted huge Crimson Blood LEFT ARROW (<-) near bottom-left/center-left!
-	for y in range(165, 228):
-		for x in range(110, 402):
-			var in_shaft = absf(float(y - 196)) <= 13.0 and x >= 175 and x <= 395
-			var in_head = x >= 112 and x <= 185 and absf(float(y - 196)) <= float(x - 110) * 0.55
-			if in_shaft or in_head:
-				img.set_pixel(x, y, Color(0.76, 0.03, 0.03, 1.0))
-				if y > 205 and rng.randf() < 0.12:
-					for dy in range(rng.randi_range(8, 30)):
+	# Painted huge 90-degree Crimson Blood LEFT-TURN ARROW on bottom-left (stem up, turns LEFT)
+	for y in range(154, 242):
+		for x in range(44, 184):
+			var in_vert_stem = x >= 138 and x <= 162 and y >= 186 and y <= 238
+			var in_horiz_arm = y >= 184 and y <= 208 and x >= 88 and x <= 162
+			var in_tip = x >= 46 and x <= 96 and absf(float(y - 196)) <= float(x - 46) * 0.68
+			if in_vert_stem or in_horiz_arm or in_tip:
+				img.set_pixel(x, y, Color(0.84, 0.03, 0.03, 1.0))
+				if y > 205 and rng.randf() < 0.14:
+					for dy in range(rng.randi_range(8, 28)):
 						if y + dy < h - 2:
 							img.set_pixel(x, y + dy, Color(0.50, 0.015, 0.015, 1.0))
 
@@ -380,9 +384,9 @@ func _build_highway_world() -> void:
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 7731
 
-	# 86 road segments from Z = +24 down to Z = -664 (ending cleanly at T-Junction JUNCTION_Z = -668)
+	# 96 road segments from Z = +24 down to Z = -744 (highway continues straight past JUNCTION_Z!)
 	var seg_len = 8.0
-	for i in range(86):
+	for i in range(96):
 		var z0 = 24.0 - float(i) * seg_len
 		var z1 = z0 - seg_len
 		var zc = (z0 + z1) * 0.5
@@ -403,20 +407,22 @@ func _build_highway_world() -> void:
 		seg.add_child(road)
 
 		for side in [-1.0, 1.0]:
-			var g = CSGBox3D.new()
-			g.size = Vector3(24.0, 0.16, seg_len + 0.6)
-			g.position = Vector3(side * 16.5, -0.10, 0.0)
-			g.material = mat_dirt
-			seg.add_child(g)
+			var at_left_turn = side < 0.0 and i >= 85 and i <= 87
+			if not (side < 0.0 and i == 86):
+				var g = CSGBox3D.new()
+				g.size = Vector3(24.0, 0.16, seg_len + 0.6)
+				g.position = Vector3(side * 16.5, -0.10, 0.0)
+				g.material = mat_dirt
+				seg.add_child(g)
 
-			var el = CSGBox3D.new()
-			el.size = Vector3(0.14, 0.02, seg_len + 0.2)
-			el.position = Vector3(side * 4.3, 0.01, 0.0)
-			el.material = mat_edge
-			seg.add_child(el)
+				var el = CSGBox3D.new()
+				el.size = Vector3(0.14, 0.02, seg_len + 0.2)
+				el.position = Vector3(side * 4.3, 0.01, 0.0)
+				el.material = mat_edge
+				seg.add_child(el)
 
-			# Reflective roadside guide bollard every 2 segments
-			if i % 2 == 0:
+			# Reflective roadside guide bollard every 2 segments (skip junction mouth)
+			if i % 2 == 0 and not at_left_turn:
 				var bol = CSGCylinder3D.new()
 				bol.radius = 0.08
 				bol.height = 0.72
@@ -436,10 +442,12 @@ func _build_highway_world() -> void:
 		dash.material = mat_dash
 		seg.add_child(dash)
 
-		# Dense forest trees along both sides (and ruined Aravalli stone hills after Z < -280!)
+		# Dense forest trees along both sides (keep Left Turn junction clear!)
 		for side in [-1.0, 1.0]:
+			if side < 0.0 and i >= 85 and i <= 87:
+				continue
 			for t in range(3):
-				var tx = side * rng.randf_range(5.8, 17.5)
+				var tx = side * rng.randf_range(6.2, 17.5)
 				var tz = rng.randf_range(-3.6, 3.6)
 				var th = rng.randf_range(6.8, 12.8)
 				var tr = rng.randf_range(0.22, 0.44)
@@ -458,7 +466,7 @@ func _build_highway_world() -> void:
 				cr.material = mat_fol1 if (i + t) % 2 == 0 else mat_fol2
 				seg.add_child(cr)
 
-		if zc < -290.0 and i % 3 == 0:
+		if zc < -290.0 and i % 3 == 0 and not (i >= 84 and i <= 88):
 			for side in [-1.0, 1.0]:
 				var hill = CSGBox3D.new()
 				hill.size = Vector3(11.0, rng.randf_range(8.0, 17.0), 10.0)
@@ -467,64 +475,84 @@ func _build_highway_world() -> void:
 				seg.add_child(hill)
 
 	# --------------------------------------------------------------
-	# BOARD 1: "BHANGARH FORT — 500 M" Highway Board at SIGN_500M_Z (-345)
+	# BOARD 1: "BHANGARH FORT — 500 M" Large Highway Board at SIGN_500M_Z (-345)
 	# --------------------------------------------------------------
 	var tex_500m = _make_highway_500m_tex()
 	var mat_500m_board = StandardMaterial3D.new()
 	mat_500m_board.albedo_texture = tex_500m
 	mat_500m_board.roughness = 0.45
 
-	var b500_x = junction_x - 5.1
-	for px in [-1.25, 1.25]:
+	var b500_x = junction_x - 5.9
+	for px in [-1.6, 1.6]:
 		var p = CSGCylinder3D.new()
-		p.radius = 0.075; p.height = 3.3
-		p.position = Vector3(b500_x + px, 1.65, SIGN_500M_Z)
+		p.radius = 0.085; p.height = 3.7
+		p.position = Vector3(b500_x + px, 1.85, SIGN_500M_Z)
 		p.material = mat_steel
 		w_root.add_child(p)
 
 	var board_500 = CSGBox3D.new()
-	board_500.size = Vector3(3.7, 1.7, 0.10)
-	board_500.position = Vector3(b500_x, 2.55, SIGN_500M_Z)
-	board_500.rotation_degrees = Vector3(0.0, 16.0, 0.0)
+	board_500.size = Vector3(5.4, 2.55, 0.12)
+	board_500.position = Vector3(b500_x - 0.25, 2.95, SIGN_500M_Z)
+	board_500.rotation_degrees = Vector3(0.0, 18.0, 0.0)
 	board_500.material = mat_500m_board
 	w_root.add_child(board_500)
 
-	var lbl_500 = Label3D.new()
-	lbl_500.text = "▲  BHANGARH FORT  —  500 M\nभानगढ़ किला  —  500 मीटर\nसूर्यास्त के बाद प्रवेश वर्जित"
-	lbl_500.font_size = 22
-	lbl_500.outline_size = 6
-	lbl_500.modulate = Color(1.0, 0.96, 0.85)
-	lbl_500.outline_modulate = Color(0.04, 0.12, 0.06)
-	lbl_500.position = Vector3(0.0, 0.0, 0.06)
-	board_500.add_child(lbl_500)
+	var lbl_500_top = Label3D.new()
+	lbl_500_top.text = "BHANGARH FORT - 500 M"
+	lbl_500_top.font_size = 64
+	lbl_500_top.outline_size = 10
+	lbl_500_top.modulate = Color(1.0, 0.96, 0.85)
+	lbl_500_top.outline_modulate = Color(0.03, 0.10, 0.05)
+	lbl_500_top.position = Vector3(0.0, 0.56, 0.08)
+	board_500.add_child(lbl_500_top)
 
-	# Milestone Stone on right shoulder (0.5 KM) + warm flickering roadside lamp
+	var lbl_500_hi = Label3D.new()
+	lbl_500_hi.text = "भानगढ़ किला - 500 मीटर"
+	lbl_500_hi.font_size = 54
+	lbl_500_hi.outline_size = 9
+	lbl_500_hi.modulate = Color(1.0, 0.88, 0.42)
+	lbl_500_hi.outline_modulate = Color(0.04, 0.12, 0.06)
+	lbl_500_hi.position = Vector3(0.0, -0.04, 0.08)
+	board_500.add_child(lbl_500_hi)
+
+	var lbl_500_sub = Label3D.new()
+	lbl_500_sub.text = "सूर्यास्त के बाद प्रवेश वर्जित"
+	lbl_500_sub.font_size = 38
+	lbl_500_sub.outline_size = 7
+	lbl_500_sub.modulate = Color(0.95, 0.95, 0.90)
+	lbl_500_sub.outline_modulate = Color(0.04, 0.12, 0.06)
+	lbl_500_sub.position = Vector3(0.0, -0.62, 0.08)
+	board_500.add_child(lbl_500_sub)
+
+	# Milestone Stone on right shoulder (500 M) + warm roadside lamp
 	var ms = CSGBox3D.new()
-	ms.size = Vector3(0.55, 0.88, 0.28)
-	ms.position = Vector3(junction_x + 4.9, 0.44, SIGN_500M_Z)
+	ms.size = Vector3(0.85, 1.15, 0.34)
+	ms.position = Vector3(junction_x + 5.1, 0.58, SIGN_500M_Z)
 	ms.material = _create_mat(Color(0.86, 0.86, 0.82), 0.75)
 	w_root.add_child(ms)
 	var ms_top = CSGBox3D.new()
-	ms_top.size = Vector3(0.56, 0.30, 0.30)
-	ms_top.position = Vector3(0.0, 0.30, 0.0)
+	ms_top.size = Vector3(0.86, 0.36, 0.36)
+	ms_top.position = Vector3(0.0, 0.40, 0.0)
 	ms_top.material = _create_mat(Color(0.92, 0.72, 0.14), 0.65)
 	ms.add_child(ms_top)
 	var ms_lbl = Label3D.new()
 	ms_lbl.text = "BHANGARH\n500 M"
-	ms_lbl.font_size = 14
-	ms_lbl.modulate = Color(0.10, 0.10, 0.12)
-	ms_lbl.position = Vector3(0.0, 0.08, 0.16)
+	ms_lbl.font_size = 30
+	ms_lbl.outline_size = 4
+	ms_lbl.modulate = Color(0.08, 0.08, 0.10)
+	ms_lbl.outline_modulate = Color(0.95, 0.95, 0.92)
+	ms_lbl.position = Vector3(0.0, 0.06, 0.19)
 	ms.add_child(ms_lbl)
 
 	var lamp_500 = OmniLight3D.new()
 	lamp_500.light_color = Color(1.0, 0.82, 0.48)
-	lamp_500.light_energy = 4.2
-	lamp_500.omni_range = 14.0
-	lamp_500.position = Vector3(b500_x + 0.8, 3.9, SIGN_500M_Z + 1.5)
+	lamp_500.light_energy = 4.6
+	lamp_500.omni_range = 16.0
+	lamp_500.position = Vector3(b500_x + 1.0, 4.3, SIGN_500M_Z + 2.0)
 	w_root.add_child(lamp_500)
 
 	# --------------------------------------------------------------
-	# T-JUNCTION PAD + DEAD-END BARRICADE + BLOOD-STAINED WARNING BOARD
+	# T-JUNCTION: STRAIGHT HIGHWAY CONTINUES + LEFT TURN ARROW + BLOOD BOARD ON LEFT!
 	# --------------------------------------------------------------
 	var junc_pad = CSGBox3D.new()
 	junc_pad.size = Vector3(13.0, 0.12, 13.0)
@@ -532,111 +560,104 @@ func _build_highway_world() -> void:
 	junc_pad.material = mat_asphalt
 	w_root.add_child(junc_pad)
 
-	var dead_dirt = CSGBox3D.new()
-	dead_dirt.size = Vector3(54.0, 0.16, 36.0)
-	dead_dirt.position = Vector3(junction_x, -0.10, JUNCTION_Z - 20.0)
-	dead_dirt.material = mat_dirt
-	w_root.add_child(dead_dirt)
+	# Crisp 90-degree Left-Turn Arrow on asphalt pointing straight into -X Left Road!
+	var arr_stem = CSGBox3D.new()
+	arr_stem.size = Vector3(0.46, 0.02, 2.8)
+	arr_stem.position = Vector3(junction_x - 0.9, 0.015, JUNCTION_Z + 1.8)
+	arr_stem.material = mat_dash
+	w_root.add_child(arr_stem)
 
-	# Road-painted LEFT TURN Arrow (<-) on asphalt
-	var arr_shaft = CSGBox3D.new()
-	arr_shaft.size = Vector3(3.4, 0.02, 0.48)
-	arr_shaft.position = Vector3(junction_x - 0.6, 0.015, JUNCTION_Z + 0.6)
-	arr_shaft.material = mat_dash
-	w_root.add_child(arr_shaft)
+	var arr_arm = CSGBox3D.new()
+	arr_arm.size = Vector3(2.2, 0.02, 0.46)
+	arr_arm.position = Vector3(junction_x - 1.77, 0.015, JUNCTION_Z + 0.4)
+	arr_arm.material = mat_dash
+	w_root.add_child(arr_arm)
+
 	var arr_tip_t = CSGBox3D.new()
-	arr_tip_t.size = Vector3(1.5, 0.02, 0.42)
-	arr_tip_t.position = Vector3(junction_x - 1.9, 0.015, JUNCTION_Z + 0.12)
-	arr_tip_t.rotation_degrees = Vector3(0.0, 38.0, 0.0)
+	arr_tip_t.size = Vector3(1.2, 0.02, 0.42)
+	arr_tip_t.position = Vector3(junction_x - 2.71, 0.015, JUNCTION_Z + 0.06)
+	arr_tip_t.rotation_degrees = Vector3(0.0, 35.0, 0.0)
 	arr_tip_t.material = mat_dash
 	w_root.add_child(arr_tip_t)
+
 	var arr_tip_b = CSGBox3D.new()
-	arr_tip_b.size = Vector3(1.5, 0.02, 0.42)
-	arr_tip_b.position = Vector3(junction_x - 1.9, 0.015, JUNCTION_Z + 1.08)
-	arr_tip_b.rotation_degrees = Vector3(0.0, -38.0, 0.0)
+	arr_tip_b.size = Vector3(1.2, 0.02, 0.42)
+	arr_tip_b.position = Vector3(junction_x - 2.71, 0.015, JUNCTION_Z + 0.74)
+	arr_tip_b.rotation_degrees = Vector3(0.0, -35.0, 0.0)
 	arr_tip_b.material = mat_dash
 	w_root.add_child(arr_tip_b)
 
-	# Red/White Concrete Jersey Barricade blocking straight (-Z) at JUNCTION_Z - 6.2
-	var mat_bar_red = _create_mat(Color(0.85, 0.12, 0.10), 0.7)
-	var mat_bar_wht = _create_mat(Color(0.88, 0.88, 0.86), 0.7)
-	for bi in range(4):
-		var bx = junction_x - 3.3 + float(bi) * 2.2
-		var bar = CSGBox3D.new()
-		bar.size = Vector3(2.05, 0.95, 0.55)
-		bar.position = Vector3(bx, 0.48, JUNCTION_Z - 6.4)
-		bar.material = mat_bar_red if bi % 2 == 0 else mat_bar_wht
-		w_root.add_child(bar)
-		var beac = CSGSphere3D.new()
-		beac.radius = 0.14
-		beac.position = Vector3(0.0, 0.56, 0.0)
-		beac.material = _create_mat(Color(1.0, 0.15, 0.08), 0.15, 0.0, Color(1.0, 0.12, 0.06), 4.5)
-		bar.add_child(beac)
-
-	# BLOOD-STAINED WARNING BOARD ("WARNING BHANGARH FORT <- LEFT") facing +Z!
+	# BLOOD-STAINED WARNING BOARD mounted ON THE LEFT SIDE OF THE ROAD at junction corner!
 	var tex_blood = _make_blood_warning_tex()
 	var mat_blood_board = StandardMaterial3D.new()
 	mat_blood_board.albedo_texture = tex_blood
 	mat_blood_board.roughness = 0.28
 	mat_blood_board.emission_enabled = true
 	mat_blood_board.emission_texture = tex_blood
-	mat_blood_board.emission_energy_multiplier = 0.28
+	mat_blood_board.emission_energy_multiplier = 0.30
 
-	for px in [-1.85, 1.85]:
+	var wb_x = junction_x - 6.6
+	var wb_z = JUNCTION_Z - 6.2
+	var wb_holder = Node3D.new()
+	wb_holder.position = Vector3(wb_x, 0.0, wb_z)
+	wb_holder.rotation_degrees = Vector3(0.0, 22.0, 0.0)
+	w_root.add_child(wb_holder)
+
+	for px in [-2.1, 2.1]:
 		var bp = CSGCylinder3D.new()
-		bp.radius = 0.10; bp.height = 4.2
-		bp.position = Vector3(junction_x + px, 2.1, JUNCTION_Z - 7.6)
+		bp.radius = 0.11; bp.height = 4.6
+		bp.position = Vector3(px, 2.3, 0.0)
 		bp.material = mat_steel
-		w_root.add_child(bp)
+		wb_holder.add_child(bp)
 
 	var warn_board = CSGBox3D.new()
-	warn_board.size = Vector3(5.2, 2.55, 0.14)
-	warn_board.position = Vector3(junction_x, 2.85, JUNCTION_Z - 7.6)
+	warn_board.size = Vector3(6.2, 3.2, 0.14)
+	warn_board.position = Vector3(0.0, 3.25, 0.0)
 	warn_board.material = mat_blood_board
-	w_root.add_child(warn_board)
+	wb_holder.add_child(warn_board)
 
 	var w_lbl_top = Label3D.new()
-	w_lbl_top.text = "☠  W A R N I N G  ☠"
-	w_lbl_top.font_size = 36
-	w_lbl_top.outline_size = 8
-	w_lbl_top.modulate = Color(0.96, 0.06, 0.05)
+	w_lbl_top.text = "!  W A R N I N G  !"
+	w_lbl_top.font_size = 86
+	w_lbl_top.outline_size = 12
+	w_lbl_top.modulate = Color(0.98, 0.06, 0.05)
 	w_lbl_top.outline_modulate = Color(0.08, 0.0, 0.0)
-	w_lbl_top.position = Vector3(0.0, 0.80, 0.09)
+	w_lbl_top.position = Vector3(0.0, 0.96, 0.09)
 	warn_board.add_child(w_lbl_top)
 
 	var w_lbl_mid = Label3D.new()
-	w_lbl_mid.text = "BHANGARH FORT  |  भानगढ़ किला\nख़तरा — सूर्यास्त के बाद प्रवेश मौत है!"
-	w_lbl_mid.font_size = 20
-	w_lbl_mid.outline_size = 6
-	w_lbl_mid.modulate = Color(0.82, 0.04, 0.04)
+	w_lbl_mid.text = "BHANGARH FORT  |  भानगढ़ किला"
+	w_lbl_mid.font_size = 54
+	w_lbl_mid.outline_size = 10
+	w_lbl_mid.modulate = Color(0.88, 0.04, 0.04)
 	w_lbl_mid.outline_modulate = Color(0.06, 0.0, 0.0)
-	w_lbl_mid.position = Vector3(0.0, 0.16, 0.09)
+	w_lbl_mid.position = Vector3(0.0, 0.32, 0.09)
 	warn_board.add_child(w_lbl_mid)
 
+	var w_lbl_sub = Label3D.new()
+	w_lbl_sub.text = "ख़तरा — सूर्यास्त के बाद प्रवेश वर्जित!"
+	w_lbl_sub.font_size = 40
+	w_lbl_sub.outline_size = 8
+	w_lbl_sub.modulate = Color(0.78, 0.03, 0.03)
+	w_lbl_sub.outline_modulate = Color(0.05, 0.0, 0.0)
+	w_lbl_sub.position = Vector3(0.0, -0.18, 0.09)
+	warn_board.add_child(w_lbl_sub)
+
 	var w_lbl_left = Label3D.new()
-	w_lbl_left.text = "⬅⬅  LEFT TURN  |  बाएँ मुड़ें"
-	w_lbl_left.font_size = 26
-	w_lbl_left.outline_size = 7
+	w_lbl_left.text = "LEFT TURN  |  बाएँ मुड़ें"
+	w_lbl_left.font_size = 52
+	w_lbl_left.outline_size = 10
 	w_lbl_left.modulate = Color(1.0, 0.14, 0.10)
-	w_lbl_left.outline_modulate = Color(0.12, 0.0, 0.0)
-	w_lbl_left.position = Vector3(0.0, -0.58, 0.09)
+	w_lbl_left.outline_modulate = Color(0.10, 0.0, 0.0)
+	w_lbl_left.position = Vector3(0.65, -0.82, 0.09)
 	warn_board.add_child(w_lbl_left)
 
 	blood_board_light = OmniLight3D.new()
-	blood_board_light.light_color = Color(1.0, 0.16, 0.10)
-	blood_board_light.light_energy = 6.5
-	blood_board_light.omni_range = 18.0
-	blood_board_light.position = Vector3(junction_x, 4.4, JUNCTION_Z - 5.2)
+	blood_board_light.light_color = Color(1.0, 0.18, 0.10)
+	blood_board_light.light_energy = 7.2
+	blood_board_light.omni_range = 19.0
+	blood_board_light.position = Vector3(wb_x + 1.2, 4.7, wb_z + 2.6)
 	w_root.add_child(blood_board_light)
-
-	# Dense dead trees & jagged Aravalli rocky wall behind dead-end
-	for d_i in range(10):
-		var dx = junction_x - 22.0 + float(d_i) * 4.8
-		var hill_b = CSGBox3D.new()
-		hill_b.size = Vector3(7.5, rng.randf_range(9.0, 17.0), 8.0)
-		hill_b.position = Vector3(dx, 4.8, JUNCTION_Z - 16.5)
-		hill_b.material = mat_stone
-		w_root.add_child(hill_b)
 
 	# --------------------------------------------------------------
 	# LEFT TURN ROAD TO BHANGARH FORT (Extending along -X at Z = JUNCTION_Z)
@@ -1737,18 +1758,14 @@ func _process(delta: float) -> void:
 			var cx = _road_center_x(car_pos.z)
 			car_pos.x = clampf(car_pos.x, cx - 3.3, cx + 3.3)
 		else:
-			car_pos.z = minf(car_pos.z, APPROACH_START_Z + 5.0)
+			car_pos.z = clampf(car_pos.z, -736.0, APPROACH_START_Z + 5.0)
 			if car_pos.x < junction_x - 4.2:
 				# Turned onto Left Bhangarh Fort Road (-X direction)
 				car_pos.z = clampf(car_pos.z, JUNCTION_Z - 3.3, JUNCTION_Z + 3.3)
 				car_pos.x = maxf(car_pos.x, junction_x - 76.0)
-			elif car_pos.z <= -661.5:
-				# Inside T-Junction Box: block straight dead-end & right shoulder, keep LEFT open!
+			elif car_pos.z >= JUNCTION_Z - 4.2 and car_pos.z <= JUNCTION_Z + 4.2:
+				# Inside T-Junction Mouth: straight highway stays open, keep LEFT open!
 				car_pos.x = minf(car_pos.x, junction_x + 3.3)
-				if car_pos.z < JUNCTION_Z - 4.2:
-					car_pos.z = JUNCTION_Z - 4.2
-					if car_speed > 1.0:
-						car_speed *= 0.65
 			else:
 				car_pos.x = clampf(car_pos.x, junction_x - 3.3, junction_x + 3.3)
 
@@ -1799,13 +1816,15 @@ func _process(delta: float) -> void:
 				_trigger_drive_bubble("🎒 साहिल (SAHIL)", tex_avatar_sahil, Color(1.0, 0.82, 0.42), "bd_500m_sign", "\"देखो सामने बोर्ड आ गया — भानगढ़ फोर्ट 500 मीटर! तैयार हो जाओ भाई लोग, बस 500m आगे ही है!\"")
 			elif approach_stage == 1 and car_pos.z <= JUNCTION_Z + 38.0:
 				approach_stage = 2
-				banner_label.text = "☠️ खून से लिखा WARNING बोर्ड! [A / LEFT] दबाकर बाएँ (LEFT) मुड़ें!"
-				_show_toast("⬅️ आगे रास्ता बंद है! [A / LEFT] दबाकर बाएँ भानगढ़ रोड पर मुड़ें!", 5.0)
-				_trigger_drive_bubble("🔥 शिवम (SHIVAM)", tex_avatar_shivam, Color(1.0, 0.56, 0.34), "bd_warn_board", "\"अरे भाई रोक गाड़ी! देख उस बोर्ड पर लाल खून से WARNING भानगढ़ फोर्ट लिखा है! आगे रास्ता बंद है — यहीं से लेफ्ट मोड़ ले!\"")
+				banner_label.text = "☠️ लेफ्ट में खून से लिखा WARNING बोर्ड! [A / LEFT] से बाएँ मुड़ें!"
+				_show_toast("⬅️ लेफ्ट में WARNING बोर्ड है! [A / LEFT] दबाकर बाएँ भानगढ़ रोड पर मुड़ें!", 5.0)
+				_trigger_drive_bubble("🔥 शिवम (SHIVAM)", tex_avatar_shivam, Color(1.0, 0.56, 0.34), "bd_warn_board", "\"अरे भाई देख! रोड के लेफ्ट में उस बोर्ड पर लाल खून से WARNING भानगढ़ फोर्ट और LEFT का निशान है — यहीं से लेफ्ट मोड़ ले!\"")
 			elif approach_stage == 2 and car_pos.x < junction_x - 8.5:
 				approach_stage = 3
 				banner_label.text = "⬅️ भानगढ़ फोर्ट रोड! सीधे अंदर की तरफ बढ़ें..."
 				_trigger_drive_bubble("👓 आशुतोष (AASHUTOSH)", tex_avatar_aashu, Color(0.45, 0.82, 1.0), "bd_left_turn", "\"लो हमने लेफ्ट मोड़ ले लिया! अब यही डरावना रास्ता सीधा भानगढ़ किले के अंदर जाता है — संभाल के चलो!\"")
+			elif approach_stage == 2 and car_pos.z < JUNCTION_Z - 11.0 and car_pos.x >= junction_x - 4.2:
+				banner_label.text = "↩️ मोड़ पीछे छूट गया! [S] से थोड़ा रिवर्स करके बाएँ (LEFT) मुड़ें!"
 
 			if car_pos.x <= junction_x + LEFT_ROAD_GOAL_X_OFF:
 				_finish_left_turn_arrival()
