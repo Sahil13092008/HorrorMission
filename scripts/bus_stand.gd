@@ -115,8 +115,9 @@ var next_btn: Button
 
 # --- CYBER-VAULT PUZZLE MINI-GAME UI ---
 var puzzle_overlay: ColorRect
-var puzzle_panel: PanelContainer
+var puzzle_panel: Control
 var puzzle_stage_lbl: Label
+var puzzle_level_lbl: Label
 var puzzle_cash_lbl: Label
 var puzzle_stepper_pills: Array[PanelContainer] = []
 var puzzle_stepper_lbls: Array[Label] = []
@@ -1649,6 +1650,11 @@ func _animate_limbs(model: Node3D, t: float, moving: bool) -> void:
 # ==============================================================
 # 5. GAMEPLAY HUD & DIALOGUE UI
 # ==============================================================
+func _h_style(variant: String, radius: int = 10, border_w: int = 2) -> StyleBox:
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		return CheckpointManager.make_horror_panel(variant, radius, border_w)
+	return _make_panel_style(Color(0.08, 0.04, 0.04, 0.94), Color(0.82, 0.58, 0.24, 0.95), radius, border_w)
+
 func _make_panel_style(bg: Color, border: Color, radius: int = 12, border_w: int = 2) -> StyleBoxFlat:
 	var s = StyleBoxFlat.new()
 	s.bg_color = bg
@@ -1681,7 +1687,7 @@ func _build_ui() -> void:
 		vig.texture = vig_tex
 		vig.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		vig.stretch_mode = TextureRect.STRETCH_SCALE
-		vig.modulate = Color(1.0, 1.0, 1.0, 0.55)
+		vig.modulate = Color(1.0, 1.0, 1.0, 0.62)
 		ui_root.add_child(vig)
 
 	mission_banner = PanelContainer.new()
@@ -1690,7 +1696,7 @@ func _build_ui() -> void:
 	mission_banner.offset_top = 10
 	mission_banner.offset_right = 525
 	mission_banner.offset_bottom = 64
-	mission_banner.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.08, 0.14, 0.88), Color(0.35, 0.75, 1.0, 0.85)))
+	mission_banner.add_theme_stylebox_override("panel", _h_style("obsidian", 10, 2))
 	ui_root.add_child(mission_banner)
 
 	var b_hbox = HBoxContainer.new()
@@ -1701,13 +1707,13 @@ func _build_ui() -> void:
 	banner_label.text = "🚲 स्कूल साइकिल स्टैंड"
 	banner_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	banner_label.add_theme_font_size_override("font_size", 14)
-	banner_label.add_theme_color_override("font_color", Color(1.0, 0.90, 0.35))
+	banner_label.add_theme_color_override("font_color", Color(0.98, 0.86, 0.56))
 	b_hbox.add_child(banner_label)
 
 	dist_label = Label.new()
 	dist_label.text = ""
 	dist_label.add_theme_font_size_override("font_size", 14)
-	dist_label.add_theme_color_override("font_color", Color(0.4, 1.0, 0.65))
+	dist_label.add_theme_color_override("font_color", Color(1.0, 0.52, 0.30))
 	b_hbox.add_child(dist_label)
 
 	var left_tools = HBoxContainer.new()
@@ -1723,7 +1729,8 @@ func _build_ui() -> void:
 	view_btn.text = "📷 VIEW [V]"
 	view_btn.focus_mode = Control.FOCUS_NONE
 	view_btn.add_theme_font_size_override("font_size", 12)
-	view_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.12, 0.16, 0.28, 0.9), Color(0.5, 0.75, 1.0, 0.8), 8))
+	view_btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 8, 2))
+	view_btn.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
 	view_btn.pressed.connect(_toggle_camera_view)
 	left_tools.add_child(view_btn)
 
@@ -1732,20 +1739,21 @@ func _build_ui() -> void:
 	skip_walk_btn.focus_mode = Control.FOCUS_NONE
 	skip_walk_btn.visible = false
 	skip_walk_btn.add_theme_font_size_override("font_size", 12)
-	skip_walk_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.18, 0.24, 0.14, 0.9), Color(0.6, 1.0, 0.45, 0.85), 8))
+	skip_walk_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 8, 2))
+	skip_walk_btn.add_theme_color_override("font_color", Color(1.0, 0.92, 0.80))
 	skip_walk_btn.pressed.connect(_on_skip_walk_pressed)
 	left_tools.add_child(skip_walk_btn)
 
 	interact_btn = Button.new()
 	interact_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	interact_btn.offset_left = -220
+	interact_btn.offset_left = -230
 	interact_btn.offset_top = -175
-	interact_btn.offset_right = 220
+	interact_btn.offset_right = 230
 	interact_btn.offset_bottom = -120
 	interact_btn.visible = false
 	interact_btn.focus_mode = Control.FOCUS_NONE
-	interact_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.10, 0.32, 0.20, 0.95), Color(0.35, 1.0, 0.60, 0.95), 14))
-	interact_btn.add_theme_stylebox_override("hover", _make_panel_style(Color(0.15, 0.45, 0.28, 1.0), Color(0.65, 1.0, 0.75, 1.0), 14))
+	interact_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 12, 2))
+	interact_btn.add_theme_stylebox_override("hover", _h_style("crimson_glow", 12, 3))
 	interact_btn.pressed.connect(_trigger_interaction)
 	ui_root.add_child(interact_btn)
 
@@ -1754,18 +1762,18 @@ func _build_ui() -> void:
 	interact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	interact_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	interact_label.add_theme_font_size_override("font_size", 16)
-	interact_label.add_theme_color_override("font_color", Color(0.95, 1.0, 0.90))
+	interact_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.80))
 	interact_btn.add_child(interact_label)
 
 	toast_panel = PanelContainer.new()
 	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	toast_panel.offset_left = -290
+	toast_panel.offset_left = -300
 	toast_panel.offset_top = 74
-	toast_panel.offset_right = 290
-	toast_panel.offset_bottom = 122
+	toast_panel.offset_right = 300
+	toast_panel.offset_bottom = 124
 	toast_panel.visible = false
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toast_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.18, 0.10, 0.08, 0.92), Color(1.0, 0.72, 0.25, 0.95), 12))
+	toast_panel.add_theme_stylebox_override("panel", _h_style("gold_plaque", 10, 2))
 	ui_root.add_child(toast_panel)
 
 	toast_label = Label.new()
@@ -1773,17 +1781,17 @@ func _build_ui() -> void:
 	toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	toast_label.add_theme_font_size_override("font_size", 15)
-	toast_label.add_theme_color_override("font_color", Color(1.0, 0.94, 0.78))
+	toast_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.72))
 	toast_panel.add_child(toast_label)
 
 	subtitle_panel = PanelContainer.new()
 	subtitle_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	subtitle_panel.offset_left = 48
-	subtitle_panel.offset_top = -152
+	subtitle_panel.offset_top = -156
 	subtitle_panel.offset_right = -48
-	subtitle_panel.offset_bottom = -20
+	subtitle_panel.offset_bottom = -18
 	subtitle_panel.visible = false
-	subtitle_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.07, 0.12, 0.94), Color(1.0, 0.82, 0.30, 0.90), 14))
+	subtitle_panel.add_theme_stylebox_override("panel", _h_style("parchment_tex", 12, 2))
 	subtitle_panel.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			_advance_dialogue()
@@ -1814,24 +1822,24 @@ func _build_ui() -> void:
 	dialogue_label = Label.new()
 	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dialogue_label.add_theme_font_size_override("font_size", 18)
-	dialogue_label.add_theme_color_override("font_color", Color(0.95, 0.96, 0.98))
+	dialogue_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.88))
 	sub_vbox.add_child(dialogue_label)
 
 	advance_tip = Label.new()
 	advance_tip.text = "▶ [TAP / CLICK / SPACE TO CONTINUE]"
 	advance_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	advance_tip.add_theme_font_size_override("font_size", 12)
-	advance_tip.add_theme_color_override("font_color", Color(0.70, 0.80, 0.92))
+	advance_tip.add_theme_color_override("font_color", Color(0.96, 0.78, 0.42))
 	sub_vbox.add_child(advance_tip)
 
 	end_card = PanelContainer.new()
 	end_card.set_anchors_preset(Control.PRESET_CENTER)
-	end_card.offset_left = -310
-	end_card.offset_top = -155
-	end_card.offset_right = 310
-	end_card.offset_bottom = 155
+	end_card.offset_left = -335
+	end_card.offset_top = -170
+	end_card.offset_right = 335
+	end_card.offset_bottom = 170
 	end_card.visible = false
-	end_card.add_theme_stylebox_override("panel", _make_panel_style(Color(0.05, 0.08, 0.14, 0.96), Color(0.35, 1.0, 0.55, 0.95), 16))
+	end_card.add_theme_stylebox_override("panel", _h_style("parchment_tex", 14, 3))
 	ui_root.add_child(end_card)
 
 	var ec_vbox = VBoxContainer.new()
@@ -1840,17 +1848,18 @@ func _build_ui() -> void:
 	end_card.add_child(ec_vbox)
 
 	var ec_title = Label.new()
-	ec_title.text = "🚌 BHANGARH EXPRESS READY — ₹3,000 COLLECTED!"
+	ec_title.text = "🔱 BHANGARH EXPRESS READY — ₹3,000 COLLECTED!"
 	ec_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ec_title.add_theme_font_size_override("font_size", 20)
-	ec_title.add_theme_color_override("font_color", Color(0.45, 1.0, 0.55))
+	ec_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.38))
 	ec_vbox.add_child(ec_title)
 
 	var ec_desc = Label.new()
-	ec_desc.text = "बॉयज़ स्कूल के लेफ्ट गेट से निकलकर तीनों दोस्त पानसेमल बस स्टैंड पहुँचे!\nभानगढ़ एक्सप्रेस बस भी मिल गई और टीम सेविंग लॉकर की 3 लेवल सॉल्व करके पूरे ₹3,000 मिल गए।\nअब भानगढ़ का रोमांचक सफ़र शुरू होने जा रहा है!"
+	ec_desc.text = "बॉयज़ स्कूल के लेफ्ट गेट से निकलकर तीनों दोस्त पानसेमल बस स्टैंड पहुँचे!\nभानगढ़ एक्सप्रेस बस भी मिल गई और साहिल के बैग के टीम सेविंग लॉकर की 3 लेवल सॉल्व करके पूरे ₹3,000 मिल गए।\nअब भानगढ़ का खौफनाक सफ़र शुरू होने जा रहा है!"
 	ec_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ec_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ec_desc.add_theme_font_size_override("font_size", 15)
+	ec_desc.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82))
 	ec_vbox.add_child(ec_desc)
 
 	var ec_btns = HBoxContainer.new()
@@ -1861,89 +1870,137 @@ func _build_ui() -> void:
 	replay_btn = Button.new()
 	replay_btn.text = "🔄 REPLAY SCENE"
 	replay_btn.custom_minimum_size = Vector2(200, 48)
-	replay_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.16, 0.20, 0.30, 1.0), Color(0.55, 0.75, 1.0), 10))
+	replay_btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 10, 2))
+	replay_btn.add_theme_color_override("font_color", Color(0.98, 0.88, 0.62))
 	replay_btn.pressed.connect(func(): get_tree().reload_current_scene())
 	ec_btns.add_child(replay_btn)
 
 	next_btn = Button.new()
 	next_btn.text = "🏰 TO BE CONTINUED (CHAPTER 1)"
 	next_btn.custom_minimum_size = Vector2(280, 48)
-	next_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.12, 0.38, 0.22, 1.0), Color(0.35, 1.0, 0.55), 10))
+	next_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 10, 2))
+	next_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.86))
 	next_btn.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/classroom.tscn"))
 	ec_btns.add_child(next_btn)
 
 # ==============================================================
-# 6. CYBER-VAULT THEME — 3-STAGE BRAIN PUZZLE MINI-GAME
+# 6. BHANGARH HAUNTED HORROR THEME — 3-STAGE PUZZLE MINI-GAME
 # ==============================================================
 func _build_puzzle_modal() -> void:
 	puzzle_overlay = ColorRect.new()
 	puzzle_overlay.name = "PuzzleOverlay"
 	puzzle_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	puzzle_overlay.color = Color(0.01, 0.02, 0.05, 0.90)
+	puzzle_overlay.color = Color(0.02, 0.01, 0.015, 0.96)
 	puzzle_overlay.visible = false
 	puzzle_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
 	ui_root.add_child(puzzle_overlay)
 
-	# Outer Metallic Vault Bezel
-	puzzle_panel = PanelContainer.new()
-	puzzle_panel.set_anchors_preset(Control.PRESET_CENTER)
-	puzzle_panel.offset_left = -450
-	puzzle_panel.offset_top = -312
-	puzzle_panel.offset_right = 450
-	puzzle_panel.offset_bottom = 312
-	var vault_style = _make_panel_style(Color(0.04, 0.06, 0.11, 0.99), Color(0.25, 0.85, 1.0, 0.95), 22, 3)
-	vault_style.shadow_size = 24
-	vault_style.shadow_color = Color(0.10, 0.55, 0.95, 0.35)
-	vault_style.content_margin_left = 20
-	vault_style.content_margin_right = 20
-	vault_style.content_margin_top = 14
-	vault_style.content_margin_bottom = 14
-	puzzle_panel.add_theme_stylebox_override("panel", vault_style)
+	var bg_tex = CheckpointManager.tex_ui_backdrop if CheckpointManager and CheckpointManager.tex_ui_backdrop else load("res://textures/ui_bhangarh_backdrop.jpg")
+	if bg_tex:
+		var bg_rect = TextureRect.new()
+		bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg_rect.texture = bg_tex
+		bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg_rect.modulate = Color(0.92, 0.88, 0.86, 1.0)
+		bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		puzzle_overlay.add_child(bg_rect)
+
+	var vig_dark = ColorRect.new()
+	vig_dark.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vig_dark.color = Color(0.03, 0.015, 0.015, 0.30)
+	vig_dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	puzzle_overlay.add_child(vig_dark)
+
+	# Fullscreen Responsive Layout Container
+	puzzle_panel = Control.new()
+	puzzle_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	puzzle_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	puzzle_overlay.add_child(puzzle_panel)
 
-	var main_vbox = VBoxContainer.new()
-	main_vbox.add_theme_constant_override("separation", 10)
-	puzzle_panel.add_child(main_vbox)
+	# Top-Center Ornate Title Plaque + Crimson Trishul Crest
+	var trishul_lbl = Label.new()
+	trishul_lbl.text = "🔱"
+	trishul_lbl.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	trishul_lbl.offset_left = -30
+	trishul_lbl.offset_top = 4
+	trishul_lbl.offset_right = 30
+	trishul_lbl.offset_bottom = 36
+	trishul_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	trishul_lbl.add_theme_font_size_override("font_size", 24)
+	trishul_lbl.add_theme_color_override("font_color", Color(1.0, 0.24, 0.14))
+	trishul_lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.0, 0.0, 1.0))
+	trishul_lbl.add_theme_constant_override("outline_size", 4)
+	puzzle_panel.add_child(trishul_lbl)
 
-	# Top Cyber-Vault Header Banner
-	var hdr_panel = PanelContainer.new()
-	hdr_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.07, 0.11, 0.19, 1.0), Color(1.0, 0.80, 0.25, 0.85), 12, 2))
-	main_vbox.add_child(hdr_panel)
+	var title_plaque = PanelContainer.new()
+	title_plaque.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	title_plaque.offset_left = -275
+	title_plaque.offset_top = 28
+	title_plaque.offset_right = 275
+	title_plaque.offset_bottom = 108
+	title_plaque.add_theme_stylebox_override("panel", _h_style("gold_plaque", 12, 3))
+	puzzle_panel.add_child(title_plaque)
 
-	var hdr = HBoxContainer.new()
-	hdr.add_theme_constant_override("separation", 12)
-	hdr_panel.add_child(hdr)
+	var title_vb = VBoxContainer.new()
+	title_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_vb.add_theme_constant_override("separation", 2)
+	title_plaque.add_child(title_vb)
 
 	puzzle_stage_lbl = Label.new()
-	puzzle_stage_lbl.text = "🔐 TEAM SAVING LOCKER"
-	puzzle_stage_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	puzzle_stage_lbl.add_theme_font_size_override("font_size", 18)
-	puzzle_stage_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.35))
-	hdr.add_child(puzzle_stage_lbl)
+	puzzle_stage_lbl.text = "SAHIL'S TEAM SAVING LOCKER"
+	puzzle_stage_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	puzzle_stage_lbl.add_theme_font_size_override("font_size", 21)
+	puzzle_stage_lbl.add_theme_color_override("font_color", Color(0.98, 0.89, 0.68))
+	puzzle_stage_lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.01, 1.0))
+	puzzle_stage_lbl.add_theme_constant_override("outline_size", 4)
+	title_vb.add_child(puzzle_stage_lbl)
 
+	puzzle_level_lbl = Label.new()
+	puzzle_level_lbl.text = "── LEVEL 1/3: PIN CODE ──"
+	puzzle_level_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	puzzle_level_lbl.add_theme_font_size_override("font_size", 13)
+	puzzle_level_lbl.add_theme_color_override("font_color", Color(0.95, 0.72, 0.36))
+	title_vb.add_child(puzzle_level_lbl)
+
+	# Upper-Right Vault Cash Pill (sits cleanly below Checkpoint HUD)
 	var cash_pill = PanelContainer.new()
-	cash_pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.04, 0.22, 0.12, 1.0), Color(0.35, 1.0, 0.55, 0.95), 10, 2))
-	hdr.add_child(cash_pill)
+	cash_pill.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	cash_pill.offset_left = -270
+	cash_pill.offset_top = 60
+	cash_pill.offset_right = -14
+	cash_pill.offset_bottom = 104
+	cash_pill.add_theme_stylebox_override("panel", _h_style("crimson_glow", 10, 2))
+	puzzle_panel.add_child(cash_pill)
 
 	puzzle_cash_lbl = Label.new()
-	puzzle_cash_lbl.text = "💰 VAULT: ₹0 / ₹3,000"
-	puzzle_cash_lbl.add_theme_font_size_override("font_size", 16)
-	puzzle_cash_lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.60))
+	puzzle_cash_lbl.text = "💰 LOCKER: ₹0 / ₹3,000"
+	puzzle_cash_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	puzzle_cash_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	puzzle_cash_lbl.add_theme_font_size_override("font_size", 15)
+	puzzle_cash_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.38))
+	puzzle_cash_lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.0, 0.0, 1.0))
+	puzzle_cash_lbl.add_theme_constant_override("outline_size", 3)
 	cash_pill.add_child(puzzle_cash_lbl)
 
-	# 3-Stage Visual Stepper Progress Bar
+	# 3-Stage Visual Ember Stepper Progress Bar
 	var step_hb = HBoxContainer.new()
+	step_hb.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	step_hb.offset_left = -400
+	step_hb.offset_top = 116
+	step_hb.offset_right = 400
+	step_hb.offset_bottom = 156
 	step_hb.alignment = BoxContainer.ALIGNMENT_CENTER
-	step_hb.add_theme_constant_override("separation", 12)
-	main_vbox.add_child(step_hb)
+	step_hb.add_theme_constant_override("separation", 14)
+	puzzle_panel.add_child(step_hb)
 
 	puzzle_stepper_pills.clear()
 	puzzle_stepper_lbls.clear()
 	var step_names = ["1. 🔐 LOGIC CODE", "2. ⚡ POWER CIRCUIT", "3. 💵 ₹1,500 MATRIX"]
 	for i in range(3):
 		var sp = PanelContainer.new()
-		sp.custom_minimum_size = Vector2(240, 34)
-		sp.add_theme_stylebox_override("panel", _make_panel_style(Color(0.08, 0.10, 0.16), Color(0.3, 0.4, 0.55), 10, 2))
+		sp.custom_minimum_size = Vector2(246, 36)
+		sp.add_theme_stylebox_override("panel", _h_style("obsidian", 8, 2))
 		step_hb.add_child(sp)
 		var sl = Label.new()
 		sl.text = step_names[i]
@@ -1954,22 +2011,31 @@ func _build_puzzle_modal() -> void:
 		puzzle_stepper_pills.append(sp)
 		puzzle_stepper_lbls.append(sl)
 
-	# Inner Dark Canvas Box for Puzzle Gameplay
-	var inner_frame = PanelContainer.new()
-	inner_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	inner_frame.add_theme_stylebox_override("panel", _make_panel_style(Color(0.025, 0.04, 0.075, 0.96), Color(0.18, 0.34, 0.52, 0.8), 14, 2))
-	main_vbox.add_child(inner_frame)
-
+	# Center Puzzle Area (leaves outer margins clear for Lantern / Ghost / Candles)
 	puzzle_stage_container = Control.new()
 	puzzle_stage_container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	puzzle_stage_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	inner_frame.add_child(puzzle_stage_container)
+	puzzle_stage_container.offset_left = 148
+	puzzle_stage_container.offset_top = 166
+	puzzle_stage_container.offset_right = -148
+	puzzle_stage_container.offset_bottom = -64
+	puzzle_panel.add_child(puzzle_stage_container)
+
+	# Bottom Crimson-Ember Status Bar
+	var status_pill = PanelContainer.new()
+	status_pill.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	status_pill.offset_left = -380
+	status_pill.offset_top = -54
+	status_pill.offset_right = 380
+	status_pill.offset_bottom = -14
+	status_pill.add_theme_stylebox_override("panel", _h_style("crimson_glow", 14, 2))
+	puzzle_panel.add_child(status_pill)
 
 	puzzle_status_lbl = Label.new()
 	puzzle_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	puzzle_status_lbl.add_theme_font_size_override("font_size", 15)
-	puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
-	main_vbox.add_child(puzzle_status_lbl)
+	puzzle_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	puzzle_status_lbl.add_theme_font_size_override("font_size", 14)
+	puzzle_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
+	status_pill.add_child(puzzle_status_lbl)
 
 func _update_stepper_ui(active_stage: int) -> void:
 	var base_names = ["1. 🔐 LOGIC CODE", "2. ⚡ POWER CIRCUIT", "3. 💵 ₹1,500 MATRIX"]
@@ -1979,16 +2045,16 @@ func _update_stepper_ui(active_stage: int) -> void:
 		var lbl = puzzle_stepper_lbls[i]
 		if step_num < active_stage:
 			lbl.text = "✓ " + base_names[i] + " (DONE)"
-			lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.60))
-			pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.24, 0.14), Color(0.30, 0.95, 0.55), 10, 2))
+			lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.58))
+			pill.add_theme_stylebox_override("panel", _h_style("emerald_glow", 8, 2))
 		elif step_num == active_stage:
 			lbl.text = "▶ " + base_names[i]
-			lbl.add_theme_color_override("font_color", Color(1.0, 0.92, 0.35))
-			pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.16, 0.20, 0.34), Color(1.0, 0.85, 0.25), 10, 2))
+			lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.56))
+			pill.add_theme_stylebox_override("panel", _h_style("ember_btn", 8, 2))
 		else:
 			lbl.text = "🔒 " + base_names[i]
-			lbl.add_theme_color_override("font_color", Color(0.55, 0.60, 0.70))
-			pill.add_theme_stylebox_override("panel", _make_panel_style(Color(0.07, 0.09, 0.14), Color(0.25, 0.30, 0.42), 10, 1))
+			lbl.add_theme_color_override("font_color", Color(0.68, 0.58, 0.48))
+			pill.add_theme_stylebox_override("panel", _h_style("obsidian", 8, 1))
 
 func _open_puzzle_minigame() -> void:
 	current_phase = Phase.PUZZLE_OPEN
@@ -2011,27 +2077,31 @@ func _load_puzzle_stage(stage: int) -> void:
 	_update_stepper_ui(stage)
 
 	if stage == 1:
-		puzzle_stage_lbl.text = "🎒 SAHIL'S TEAM SAVING LOCKER — LEVEL 1/3: PIN CODE"
+		puzzle_stage_lbl.text = "SAHIL'S TEAM SAVING LOCKER"
+		puzzle_level_lbl.text = "── LEVEL 1/3: PIN CODE ──"
 		puzzle_cash_lbl.text = "💰 LOCKER: ₹0 / ₹3,000"
-		puzzle_status_lbl.text = "नीचे दिए गए 5 लॉजिक सुराग पढ़कर सही 3-अंकों का पासकोड सेट करें!"
-		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+		puzzle_status_lbl.text = "ⓘ नीचे दिए गए 5 लॉजिक सुराग पढ़कर सही 3-अंकों का पासकोड सेट करें!"
+		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
 		_build_stage1_code_puzzle()
 	elif stage == 2:
-		puzzle_stage_lbl.text = "🎒 TEAM SAVING LOCKER — LEVEL 2/3: CIRCUIT LOCK"
+		puzzle_stage_lbl.text = "SAHIL'S TEAM SAVING LOCKER"
+		puzzle_level_lbl.text = "── LEVEL 2/3: CIRCUIT LOCK ──"
 		puzzle_cash_lbl.text = "💰 LOCKER: ₹1,000 / ₹3,000"
-		puzzle_status_lbl.text = "सर्किट टाइल्स पर क्लिक करके घुमाएँ और ⚡ (Source) से 💰 (Core) तक करंट जोड़ें!"
-		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+		puzzle_status_lbl.text = "ⓘ सर्किट टाइल्स पर क्लिक करके घुमाएँ और ⚡ (Source) से 💰 (Core) तक करंट जोड़ें!"
+		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
 		_build_stage2_circuit_puzzle()
 	elif stage == 3:
-		puzzle_stage_lbl.text = "🎒 TEAM SAVING LOCKER — LEVEL 3/3: ₹1,500 MATRIX"
+		puzzle_stage_lbl.text = "SAHIL'S TEAM SAVING LOCKER"
+		puzzle_level_lbl.text = "── LEVEL 3/3: ₹1,500 MATRIX ──"
 		puzzle_cash_lbl.text = "💰 LOCKER: ₹2,000 / ₹3,000"
-		puzzle_status_lbl.text = "हर लाइन (Row & Column) का जोड़ ₹1,500 होना चाहिए! नीचे से नोट चुनकर खाली बॉक्स में रखें।"
-		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+		puzzle_status_lbl.text = "ⓘ हर लाइन (Row & Column) का जोड़ ₹1,500 होना चाहिए! नीचे से नोट चुनकर खाली बॉक्स में रखें।"
+		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
 		_build_stage3_magic_matrix()
 	else:
-		puzzle_stage_lbl.text = "🔓 SAHIL'S TEAM SAVING LOCKER — ALL 3 LEVELS SOLVED!"
+		puzzle_stage_lbl.text = "SAHIL'S TEAM SAVING LOCKER"
+		puzzle_level_lbl.text = "── ALL 3 LEVELS SOLVED! ──"
 		puzzle_cash_lbl.text = "💰 LOCKER: ₹3,000 / ₹3,000"
-		puzzle_status_lbl.text = ""
+		puzzle_status_lbl.text = "🎉 तीनों पहेलियाँ हल! नीचे बटन दबाकर ₹3,000 प्राप्त करें!"
 		_build_puzzle_victory()
 
 # --- PUZZLE STAGE 1: 3-DIGIT LOGIC DEDUCTION (Solution: 0 - 4 - 2) ---
@@ -2045,46 +2115,54 @@ func _build_stage1_code_puzzle() -> void:
 	root_box.add_theme_constant_override("separation", 20)
 	puzzle_stage_container.add_child(root_box)
 
-	# Left: Styled Clue Cards
+	# Left: Ornate Weathered Parchment Clue Scroll Panel
+	var clues_frame = PanelContainer.new()
+	clues_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clues_frame.size_flags_stretch_ratio = 1.68
+	clues_frame.add_theme_stylebox_override("panel", _h_style("parchment_tex", 12, 3))
+	root_box.add_child(clues_frame)
+
 	var clues_vb = VBoxContainer.new()
-	clues_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	clues_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	clues_vb.add_theme_constant_override("separation", 8)
-	root_box.add_child(clues_vb)
+	clues_vb.add_theme_constant_override("separation", 9)
+	clues_frame.add_child(clues_vb)
 
 	var clues_hdr = Label.new()
-	clues_hdr.text = "🔍 DECRYPTION CLUES (सही 3-अंकों का कोड ढूंढें)"
-	clues_hdr.add_theme_font_size_override("font_size", 15)
-	clues_hdr.add_theme_color_override("font_color", Color(0.35, 0.92, 1.0))
+	clues_hdr.text = "🔍 DECRYPTION CLUES  (सही 3-अंकों का कोड ढूंढें)"
+	clues_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	clues_hdr.add_theme_font_size_override("font_size", 16)
+	clues_hdr.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
+	clues_hdr.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.01, 1.0))
+	clues_hdr.add_theme_constant_override("outline_size", 3)
 	clues_vb.add_child(clues_hdr)
 
 	var clue_items = [
-		{"code": "6 - 8 - 2", "desc": "1 अंक सही और सही जगह पर", "col": Color(0.35, 1.0, 0.55), "bg": Color(0.06, 0.16, 0.11)},
-		{"code": "6 - 1 - 4", "desc": "1 अंक सही, पर गलत जगह पर", "col": Color(1.0, 0.85, 0.30), "bg": Color(0.16, 0.13, 0.06)},
-		{"code": "2 - 0 - 6", "desc": "2 अंक सही, पर गलत जगह पर", "col": Color(1.0, 0.85, 0.30), "bg": Color(0.16, 0.13, 0.06)},
-		{"code": "7 - 3 - 8", "desc": "कोई भी अंक सही नहीं है ❌", "col": Color(1.0, 0.45, 0.45), "bg": Color(0.18, 0.07, 0.08)},
-		{"code": "7 - 8 - 0", "desc": "1 अंक सही, पर गलत जगह पर", "col": Color(1.0, 0.85, 0.30), "bg": Color(0.16, 0.13, 0.06)}
+		{"code": "6 - 8 - 2", "desc": "1 अंक सही और सही जगह पर", "variant": "emerald_glow", "col": Color(0.70, 1.0, 0.76)},
+		{"code": "6 - 1 - 4", "desc": "1 अंक सही, पर गलत जगह पर", "variant": "parchment_flat", "col": Color(0.98, 0.90, 0.74)},
+		{"code": "2 - 0 - 6", "desc": "2 अंक सही, पर गलत जगह पर", "variant": "parchment_flat", "col": Color(0.98, 0.90, 0.74)},
+		{"code": "7 - 3 - 8", "desc": "कोई भी अंक सही नहीं ❌", "variant": "crimson_glow", "col": Color(1.0, 0.72, 0.68)},
+		{"code": "7 - 8 - 0", "desc": "1 अंक सही, पर गलत जगह पर", "variant": "parchment_flat", "col": Color(0.98, 0.90, 0.74)}
 	]
 	for ci in clue_items:
 		var cp = PanelContainer.new()
-		cp.add_theme_stylebox_override("panel", _make_panel_style(ci["bg"], ci["col"], 10, 1))
+		cp.add_theme_stylebox_override("panel", _h_style(ci["variant"], 8, 2))
 		clues_vb.add_child(cp)
 
 		var chb = HBoxContainer.new()
-		chb.add_theme_constant_override("separation", 12)
+		chb.add_theme_constant_override("separation", 14)
 		cp.add_child(chb)
 
 		var c_num = Label.new()
 		c_num.text = "[ %s ]" % ci["code"]
-		c_num.custom_minimum_size = Vector2(105, 0)
-		c_num.add_theme_font_size_override("font_size", 16)
-		c_num.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0))
+		c_num.custom_minimum_size = Vector2(115, 0)
+		c_num.add_theme_font_size_override("font_size", 17)
+		c_num.add_theme_color_override("font_color", Color(1.0, 0.96, 0.88))
 		chb.add_child(c_num)
 
 		var c_desc = Label.new()
-		c_desc.text = "➔ " + ci["desc"]
+		c_desc.text = "➔  " + ci["desc"]
 		c_desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		c_desc.add_theme_font_size_override("font_size", 14)
+		c_desc.add_theme_font_size_override("font_size", 15)
 		c_desc.add_theme_color_override("font_color", ci["col"])
 		chb.add_child(c_desc)
 
@@ -2092,30 +2170,32 @@ func _build_stage1_code_puzzle() -> void:
 	code_hint_lbl.text = ""
 	code_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	code_hint_lbl.add_theme_font_size_override("font_size", 13)
-	code_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))
+	code_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
 	clues_vb.add_child(code_hint_lbl)
 
-	# Right: Brushed Steel LED Tumbler Lock
+	# Right: Carved Dark Temple-Stone & Crimson Cloth PIN Shrine
 	var tumbler_panel = PanelContainer.new()
-	tumbler_panel.custom_minimum_size = Vector2(315, 0)
-	tumbler_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.06, 0.09, 0.15), Color(0.35, 0.72, 1.0, 0.8), 14, 2))
+	tumbler_panel.custom_minimum_size = Vector2(342, 0)
+	tumbler_panel.add_theme_stylebox_override("panel", _h_style("shrine_tex", 12, 2))
 	root_box.add_child(tumbler_panel)
 
 	var lock_vb = VBoxContainer.new()
 	lock_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	lock_vb.add_theme_constant_override("separation", 14)
+	lock_vb.add_theme_constant_override("separation", 10)
 	tumbler_panel.add_child(lock_vb)
 
 	var pad_title = Label.new()
 	pad_title.text = "🔒 PIN KEYPAD"
 	pad_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	pad_title.add_theme_font_size_override("font_size", 15)
-	pad_title.add_theme_color_override("font_color", Color(0.75, 0.88, 1.0))
+	pad_title.add_theme_font_size_override("font_size", 16)
+	pad_title.add_theme_color_override("font_color", Color(0.98, 0.88, 0.66))
+	pad_title.add_theme_color_override("font_outline_color", Color(0.05, 0.0, 0.0, 1.0))
+	pad_title.add_theme_constant_override("outline_size", 3)
 	lock_vb.add_child(pad_title)
 
 	var spin_row = HBoxContainer.new()
 	spin_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	spin_row.add_theme_constant_override("separation", 14)
+	spin_row.add_theme_constant_override("separation", 10)
 	lock_vb.add_child(spin_row)
 
 	for i in range(3):
@@ -2126,16 +2206,18 @@ func _build_stage1_code_puzzle() -> void:
 
 		var up_btn = Button.new()
 		up_btn.text = "▲"
-		up_btn.custom_minimum_size = Vector2(76, 44)
+		up_btn.custom_minimum_size = Vector2(74, 38)
 		up_btn.focus_mode = Control.FOCUS_NONE
-		up_btn.add_theme_font_size_override("font_size", 20)
-		up_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.12, 0.22, 0.36), Color(0.45, 0.80, 1.0), 10))
+		up_btn.add_theme_font_size_override("font_size", 19)
+		up_btn.add_theme_color_override("font_color", Color(1.0, 0.36, 0.22))
+		up_btn.add_theme_stylebox_override("normal", _h_style("stone_slot", 8, 2))
+		up_btn.add_theme_stylebox_override("hover", _h_style("crimson_glow", 8, 2))
 		up_btn.pressed.connect(_change_code_digit.bind(i, 1))
 		col_vb.add_child(up_btn)
 
 		var num_panel = PanelContainer.new()
-		num_panel.custom_minimum_size = Vector2(76, 76)
-		num_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.02, 0.04, 0.07), Color(1.0, 0.85, 0.25), 12, 2))
+		num_panel.custom_minimum_size = Vector2(74, 68)
+		num_panel.add_theme_stylebox_override("panel", _h_style("stone_slot", 10, 2))
 		col_vb.add_child(num_panel)
 
 		var num_lbl = Label.new()
@@ -2143,34 +2225,39 @@ func _build_stage1_code_puzzle() -> void:
 		num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		num_lbl.add_theme_font_size_override("font_size", 36)
-		num_lbl.add_theme_color_override("font_color", Color(0.35, 1.0, 0.62))
+		num_lbl.add_theme_color_override("font_color", Color(1.0, 0.94, 0.84))
 		num_panel.add_child(num_lbl)
 		code_digit_labels.append(num_lbl)
 
 		var dn_btn = Button.new()
 		dn_btn.text = "▼"
-		dn_btn.custom_minimum_size = Vector2(76, 44)
+		dn_btn.custom_minimum_size = Vector2(74, 38)
 		dn_btn.focus_mode = Control.FOCUS_NONE
-		dn_btn.add_theme_font_size_override("font_size", 20)
-		dn_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.12, 0.22, 0.36), Color(0.45, 0.80, 1.0), 10))
+		dn_btn.add_theme_font_size_override("font_size", 19)
+		dn_btn.add_theme_color_override("font_color", Color(1.0, 0.36, 0.22))
+		dn_btn.add_theme_stylebox_override("normal", _h_style("stone_slot", 8, 2))
+		dn_btn.add_theme_stylebox_override("hover", _h_style("crimson_glow", 8, 2))
 		dn_btn.pressed.connect(_change_code_digit.bind(i, -1))
 		col_vb.add_child(dn_btn)
 
 	var verify_btn = Button.new()
-	verify_btn.text = "🔓 UNLOCK TIER 1 (+₹1,000)"
-	verify_btn.custom_minimum_size = Vector2(268, 50)
+	verify_btn.text = "🔓 UNLOCK TIER 1 (₹1,000)"
+	verify_btn.custom_minimum_size = Vector2(256, 46)
 	verify_btn.focus_mode = Control.FOCUS_NONE
-	verify_btn.add_theme_font_size_override("font_size", 15)
-	verify_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.10, 0.42, 0.22), Color(0.35, 1.0, 0.55), 12, 2))
+	verify_btn.add_theme_font_size_override("font_size", 14)
+	verify_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.84))
+	verify_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 10, 2))
+	verify_btn.add_theme_stylebox_override("hover", _h_style("crimson_glow", 10, 3))
 	verify_btn.pressed.connect(_verify_code_puzzle)
 	lock_vb.add_child(verify_btn)
 
 	var hint_btn = Button.new()
 	hint_btn.text = "💡 LOGIC HINT"
-	hint_btn.custom_minimum_size = Vector2(190, 36)
+	hint_btn.custom_minimum_size = Vector2(256, 34)
 	hint_btn.focus_mode = Control.FOCUS_NONE
 	hint_btn.add_theme_font_size_override("font_size", 13)
-	hint_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.22, 0.17, 0.08), Color(1.0, 0.80, 0.25), 8))
+	hint_btn.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
+	hint_btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 8, 2))
 	hint_btn.pressed.connect(func():
 		_play_click(0.95)
 		code_hint_lbl.text = "💡 हिंट: 7, 3, 8 बाहर हैं! पाँचवें सुराग से '0' पक्का है (पहली जगह पर), पहले सुराग से '2' आखिरी जगह पर!"
@@ -2189,14 +2276,14 @@ func _verify_code_puzzle() -> void:
 		puzzle_transitioning = true
 		_play_unlock()
 		puzzle_status_lbl.text = "✅ TIER 1 UNLOCKED! +₹1,000 VAULTED! अगले पज़ल पर जा रहे हैं..."
-		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.55))
+		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.58))
 		await get_tree().create_timer(1.0).timeout
 		_load_puzzle_stage(2)
 	else:
 		code_attempts += 1
 		_play_click(0.6)
 		puzzle_status_lbl.text = "❌ गलत कोड (%d-%d-%d)! सुराग ध्यान से पढ़ें (Attempt #%d)" % [code_digits[0], code_digits[1], code_digits[2], code_attempts]
-		puzzle_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.45, 0.45))
+		puzzle_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.42, 0.38))
 		if code_attempts >= 2:
 			code_hint_lbl.text = "💡 हिंट: आखिरी स्थान पर 2 है, पहले स्थान पर 0 है — अब बीच का अंक ढूंढें!"
 
@@ -2231,11 +2318,11 @@ func _build_stage2_circuit_puzzle() -> void:
 
 	var pcb_panel = PanelContainer.new()
 	pcb_panel.set_anchors_preset(Control.PRESET_CENTER)
-	pcb_panel.offset_left = -215
-	pcb_panel.offset_top = -182
-	pcb_panel.offset_right = 215
-	pcb_panel.offset_bottom = 182
-	pcb_panel.add_theme_stylebox_override("panel", _make_panel_style(Color(0.03, 0.08, 0.07), Color(0.20, 0.85, 0.65, 0.8), 14, 2))
+	pcb_panel.offset_left = -255
+	pcb_panel.offset_top = -225
+	pcb_panel.offset_right = 255
+	pcb_panel.offset_bottom = 225
+	pcb_panel.add_theme_stylebox_override("panel", _h_style("parchment_tex", 14, 3))
 	puzzle_stage_container.add_child(pcb_panel)
 
 	var center_vb = VBoxContainer.new()
@@ -2248,7 +2335,7 @@ func _build_stage2_circuit_puzzle() -> void:
 	var src_lbl = Label.new()
 	src_lbl.text = "⚡ POWER SOURCE (यहाँ से शुरू)"
 	src_lbl.add_theme_font_size_override("font_size", 13)
-	src_lbl.add_theme_color_override("font_color", Color(0.25, 0.95, 1.0))
+	src_lbl.add_theme_color_override("font_color", Color(1.0, 0.72, 0.28))
 	top_tag.add_child(src_lbl)
 
 	var grid = GridContainer.new()
@@ -2261,7 +2348,7 @@ func _build_stage2_circuit_puzzle() -> void:
 		var btn = Button.new()
 		btn.custom_minimum_size = Vector2(84, 72)
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.07, 0.11, 0.16), Color(0.28, 0.42, 0.58), 10))
+		btn.add_theme_stylebox_override("normal", _h_style("obsidian", 8, 2))
 		btn.pressed.connect(_on_circuit_tile_tapped.bind(idx))
 		grid.add_child(btn)
 		circuit_btn_nodes.append(btn)
@@ -2327,7 +2414,7 @@ func _build_stage2_circuit_puzzle() -> void:
 	var dst_lbl = Label.new()
 	dst_lbl.text = "💰 VAULT CORE (यहाँ करंट पहुँचाएँ)"
 	dst_lbl.add_theme_font_size_override("font_size", 13)
-	dst_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.30))
+	dst_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.34))
 	bot_tag.add_child(dst_lbl)
 
 	_recompute_circuit_power()
@@ -2343,7 +2430,7 @@ func _on_circuit_tile_tapped(idx: int) -> void:
 		puzzle_transitioning = true
 		_play_unlock()
 		puzzle_status_lbl.text = "✅ CIRCUIT COMPLETE! +₹1,000 VAULTED! आखिरी लॉक खोलते हैं..."
-		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.55))
+		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.58))
 		await get_tree().create_timer(1.0).timeout
 		_load_puzzle_stage(3)
 
@@ -2382,12 +2469,11 @@ func _recompute_circuit_power() -> void:
 		var mask = _rotate_mask(circuit_base_masks[idx], circuit_rots[idx])
 		var root = circuit_tile_nodes[idx]
 		var btn = circuit_btn_nodes[idx]
-		var col = Color(0.25, 0.98, 0.65) if circuit_powered[15] and circuit_powered[idx] else (
-			Color(0.22, 0.90, 1.0) if circuit_powered[idx] else Color(0.55, 0.44, 0.25)
+		var col = Color(0.32, 0.98, 0.55) if circuit_powered[15] and circuit_powered[idx] else (
+			Color(1.0, 0.58, 0.18) if circuit_powered[idx] else Color(0.46, 0.34, 0.22)
 		)
-		var b_border = Color(0.30, 1.0, 0.60) if circuit_powered[idx] else Color(0.28, 0.38, 0.50)
-		var b_bg = Color(0.06, 0.16, 0.20) if circuit_powered[idx] else Color(0.07, 0.10, 0.15)
-		btn.add_theme_stylebox_override("normal", _make_panel_style(b_bg, b_border, 10))
+		var tile_var = "emerald_glow" if (circuit_powered[15] and circuit_powered[idx]) else ("crimson_glow" if circuit_powered[idx] else "obsidian")
+		btn.add_theme_stylebox_override("normal", _h_style(tile_var, 8, 2))
 		root.get_node("Hub").color = col
 		root.get_node("ArmN").visible = (mask & 1) != 0
 		root.get_node("ArmN").color = col
@@ -2408,15 +2494,19 @@ func _build_stage3_magic_matrix() -> void:
 	magic_col_lbls.clear()
 	magic_tray_btns.clear()
 
+	var matrix_panel = PanelContainer.new()
+	matrix_panel.set_anchors_preset(Control.PRESET_CENTER)
+	matrix_panel.offset_left = -335
+	matrix_panel.offset_top = -225
+	matrix_panel.offset_right = 335
+	matrix_panel.offset_bottom = 225
+	matrix_panel.add_theme_stylebox_override("panel", _h_style("parchment_tex", 14, 3))
+	puzzle_stage_container.add_child(matrix_panel)
+
 	var root_vb = VBoxContainer.new()
-	root_vb.set_anchors_preset(Control.PRESET_CENTER)
-	root_vb.offset_left = -295
-	root_vb.offset_top = -182
-	root_vb.offset_right = 295
-	root_vb.offset_bottom = 182
 	root_vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	root_vb.add_theme_constant_override("separation", 10)
-	puzzle_stage_container.add_child(root_vb)
+	matrix_panel.add_child(root_vb)
 
 	var matrix_grid = GridContainer.new()
 	matrix_grid.columns = 4
@@ -2428,23 +2518,23 @@ func _build_stage3_magic_matrix() -> void:
 		for c in range(3):
 			var idx = r * 3 + c
 			var cell = Button.new()
-			cell.custom_minimum_size = Vector2(118, 60)
+			cell.custom_minimum_size = Vector2(118, 58)
 			cell.focus_mode = Control.FOCUS_NONE
 			cell.add_theme_font_size_override("font_size", 18)
 			if MAGIC_FIXED.has(idx):
 				cell.text = "🔒 ₹%d" % MAGIC_FIXED[idx]
 				cell.disabled = true
-				cell.add_theme_color_override("font_disabled_color", Color(1.0, 0.90, 0.45))
-				cell.add_theme_stylebox_override("disabled", _make_panel_style(Color(0.22, 0.16, 0.06), Color(1.0, 0.78, 0.25), 10, 2))
+				cell.add_theme_color_override("font_disabled_color", Color(1.0, 0.88, 0.42))
+				cell.add_theme_stylebox_override("disabled", _h_style("gold_plaque", 8, 2))
 			else:
 				cell.text = "❓"
-				cell.add_theme_stylebox_override("normal", _make_panel_style(Color(0.09, 0.14, 0.24), Color(0.35, 0.68, 1.0), 10))
+				cell.add_theme_stylebox_override("normal", _h_style("obsidian", 8, 2))
 				cell.pressed.connect(_on_magic_cell_clicked.bind(idx))
 			matrix_grid.add_child(cell)
 			magic_cell_btns.append(cell)
 
 		var r_lbl = Label.new()
-		r_lbl.custom_minimum_size = Vector2(130, 60)
+		r_lbl.custom_minimum_size = Vector2(130, 58)
 		r_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		r_lbl.add_theme_font_size_override("font_size", 15)
 		matrix_grid.add_child(r_lbl)
@@ -2452,7 +2542,7 @@ func _build_stage3_magic_matrix() -> void:
 
 	for c in range(3):
 		var c_lbl = Label.new()
-		c_lbl.custom_minimum_size = Vector2(118, 34)
+		c_lbl.custom_minimum_size = Vector2(118, 32)
 		c_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		c_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		c_lbl.add_theme_font_size_override("font_size", 14)
@@ -2470,7 +2560,7 @@ func _build_stage3_magic_matrix() -> void:
 	tray_hdr.text = "💵 नोट चुनें (Select Rupee Note) और ऊपर खाली '❓' बॉक्स में रखें:"
 	tray_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tray_hdr.add_theme_font_size_override("font_size", 14)
-	tray_hdr.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
+	tray_hdr.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
 	root_vb.add_child(tray_hdr)
 
 	var tray_hb = HBoxContainer.new()
@@ -2481,10 +2571,10 @@ func _build_stage3_magic_matrix() -> void:
 	for val in magic_tray:
 		var nb = Button.new()
 		nb.text = "💵 ₹%d" % val
-		nb.custom_minimum_size = Vector2(102, 48)
+		nb.custom_minimum_size = Vector2(102, 46)
 		nb.focus_mode = Control.FOCUS_NONE
 		nb.add_theme_font_size_override("font_size", 17)
-		nb.add_theme_stylebox_override("normal", _make_panel_style(NOTE_COLORS[val], Color(0.95, 0.95, 0.95, 0.85), 10, 2))
+		nb.add_theme_stylebox_override("normal", _make_panel_style(NOTE_COLORS[val], Color(0.94, 0.72, 0.28, 0.90), 8, 2))
 		nb.pressed.connect(_on_note_tray_selected.bind(val))
 		tray_hb.add_child(nb)
 		magic_tray_btns[val] = nb
@@ -2532,11 +2622,10 @@ func _refresh_magic_matrix_ui() -> void:
 		var val = magic_board[idx]
 		if val > 0:
 			btn.text = "💵 ₹%d" % val
-			btn.add_theme_stylebox_override("normal", _make_panel_style(NOTE_COLORS.get(val, Color(0.12, 0.30, 0.22)), Color(0.45, 1.0, 0.65), 10, 2))
+			btn.add_theme_stylebox_override("normal", _make_panel_style(NOTE_COLORS.get(val, Color(0.18, 0.12, 0.08)), Color(0.95, 0.78, 0.28), 8, 2))
 		else:
 			btn.text = "➕ रखें" if selected_note > 0 else "❓"
-			var border = Color(1.0, 0.88, 0.30) if selected_note > 0 else Color(0.35, 0.68, 1.0)
-			btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.09, 0.14, 0.24), border, 10))
+			btn.add_theme_stylebox_override("normal", _h_style("crimson_glow" if selected_note > 0 else "obsidian", 8, 2))
 
 	for v in magic_tray:
 		var tb: Button = magic_tray_btns[v]
@@ -2544,25 +2633,25 @@ func _refresh_magic_matrix_ui() -> void:
 		tb.disabled = used
 		var col_base: Color = NOTE_COLORS[v]
 		if used:
-			tb.modulate = Color(0.40, 0.40, 0.45, 0.45)
+			tb.modulate = Color(0.40, 0.36, 0.34, 0.45)
 		elif selected_note == v:
 			tb.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			tb.add_theme_stylebox_override("normal", _make_panel_style(col_base.lightened(0.22), Color(1.0, 0.92, 0.25), 10, 3))
+			tb.add_theme_stylebox_override("normal", _make_panel_style(col_base.lightened(0.22), Color(1.0, 0.36, 0.18), 8, 3))
 		else:
 			tb.modulate = Color(1.0, 1.0, 1.0, 1.0)
-			tb.add_theme_stylebox_override("normal", _make_panel_style(col_base, Color(0.85, 0.92, 1.0, 0.85), 10, 2))
+			tb.add_theme_stylebox_override("normal", _make_panel_style(col_base, Color(0.94, 0.72, 0.28, 0.90), 8, 2))
 
 	for r in range(3):
 		var s = magic_board[r * 3] + magic_board[r * 3 + 1] + magic_board[r * 3 + 2]
 		var ok = (s == 1500 and magic_board[r * 3] > 0 and magic_board[r * 3 + 1] > 0 and magic_board[r * 3 + 2] > 0)
 		magic_row_lbls[r].text = ("= ₹%d ✓" % s) if ok else ("= ₹%d" % s)
-		magic_row_lbls[r].add_theme_color_override("font_color", Color(0.35, 1.0, 0.55) if ok else Color(1.0, 0.80, 0.35))
+		magic_row_lbls[r].add_theme_color_override("font_color", Color(0.42, 1.0, 0.56) if ok else Color(1.0, 0.78, 0.34))
 
 	for c in range(3):
 		var s = magic_board[c] + magic_board[3 + c] + magic_board[6 + c]
 		var ok = (s == 1500 and magic_board[c] > 0 and magic_board[3 + c] > 0 and magic_board[6 + c] > 0)
 		magic_col_lbls[c].text = ("= ₹%d ✓" % s) if ok else ("= ₹%d" % s)
-		magic_col_lbls[c].add_theme_color_override("font_color", Color(0.35, 1.0, 0.55) if ok else Color(1.0, 0.80, 0.35))
+		magic_col_lbls[c].add_theme_color_override("font_color", Color(0.42, 1.0, 0.56) if ok else Color(1.0, 0.78, 0.34))
 
 func _check_magic_victory() -> void:
 	if puzzle_transitioning:
@@ -2578,41 +2667,49 @@ func _check_magic_victory() -> void:
 	puzzle_transitioning = true
 	_play_unlock()
 	puzzle_status_lbl.text = "🎉 ALL ROWS & COLUMNS = ₹1,500! TOTAL ₹3,000 UNLOCKED!"
-	puzzle_status_lbl.add_theme_color_override("font_color", Color(0.4, 1.0, 0.55))
+	puzzle_status_lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.58))
 	await get_tree().create_timer(1.0).timeout
 	_load_puzzle_stage(4)
 
 func _build_puzzle_victory() -> void:
+	var win_panel = PanelContainer.new()
+	win_panel.set_anchors_preset(Control.PRESET_CENTER)
+	win_panel.offset_left = -335
+	win_panel.offset_top = -175
+	win_panel.offset_right = 335
+	win_panel.offset_bottom = 175
+	win_panel.add_theme_stylebox_override("panel", _h_style("parchment_tex", 14, 3))
+	puzzle_stage_container.add_child(win_panel)
+
 	var vb = VBoxContainer.new()
-	vb.set_anchors_preset(Control.PRESET_CENTER)
-	vb.offset_left = -310
-	vb.offset_top = -150
-	vb.offset_right = 310
-	vb.offset_bottom = 150
 	vb.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_theme_constant_override("separation", 18)
-	puzzle_stage_container.add_child(vb)
+	win_panel.add_child(vb)
 
 	var big_cash = Label.new()
 	big_cash.text = "💰 ₹ 3,000 UNLOCKED!"
 	big_cash.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	big_cash.add_theme_font_size_override("font_size", 44)
-	big_cash.add_theme_color_override("font_color", Color(0.40, 1.0, 0.55))
+	big_cash.add_theme_font_size_override("font_size", 42)
+	big_cash.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
+	big_cash.add_theme_color_override("font_outline_color", Color(0.06, 0.01, 0.01, 1.0))
+	big_cash.add_theme_constant_override("outline_size", 5)
 	vb.add_child(big_cash)
 
 	var sub = Label.new()
 	sub.text = "तीनों दिमागी पहेलियाँ सफलतापूर्वक हल हो गई हैं!\nअब ऊपर स्क्रीन के सेंटर में कुल ₹3,000 दिखाई देंगे।"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 17)
-	sub.add_theme_color_override("font_color", Color(0.95, 0.95, 0.90))
+	sub.add_theme_color_override("font_color", Color(0.96, 0.90, 0.80))
 	vb.add_child(sub)
 
 	var collect_btn = Button.new()
 	collect_btn.text = "💵 ₹3,000 प्राप्त करें (COLLECT ₹3,000)"
-	collect_btn.custom_minimum_size = Vector2(360, 60)
+	collect_btn.custom_minimum_size = Vector2(360, 58)
 	collect_btn.focus_mode = Control.FOCUS_NONE
-	collect_btn.add_theme_font_size_override("font_size", 19)
-	collect_btn.add_theme_stylebox_override("normal", _make_panel_style(Color(0.14, 0.45, 0.22), Color(1.0, 0.88, 0.28), 14, 2))
+	collect_btn.add_theme_font_size_override("font_size", 18)
+	collect_btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.86))
+	collect_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 12, 2))
+	collect_btn.add_theme_stylebox_override("hover", _h_style("crimson_glow", 12, 3))
 	collect_btn.pressed.connect(_on_collect_3000_pressed)
 	vb.add_child(collect_btn)
 

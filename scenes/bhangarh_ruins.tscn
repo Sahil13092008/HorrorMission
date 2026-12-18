@@ -68,28 +68,32 @@ emission = Color(1, 0.1, 0.1, 1)
 emission_energy_multiplier = 4.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_Card"]
-bg_color = Color(0.05, 0.02, 0.03, 0.95)
+bg_color = Color(0.08, 0.04, 0.035, 0.96)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(0.86, 0.62, 0.25, 0.96)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+shadow_color = Color(0.82, 0.18, 0.06, 0.4)
+shadow_size = 14
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_Btn"]
+bg_color = Color(0.45, 0.08, 0.06, 0.98)
 border_width_left = 2
 border_width_top = 2
 border_width_right = 2
 border_width_bottom = 2
-border_color = Color(0.85, 0.2, 0.2, 0.8)
+border_color = Color(1, 0.36, 0.18, 1)
 corner_radius_top_left = 8
 corner_radius_top_right = 8
 corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_Btn"]
-bg_color = Color(0.75, 0.15, 0.15, 0.9)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(1, 0.4, 0.4, 1)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
+shadow_color = Color(0.95, 0.22, 0.06, 0.45)
+shadow_size = 10
 
 [sub_resource type="StandardMaterial3D" id="Mat_Skin"]
 albedo_color = Color(0.84, 0.66, 0.52, 1)
@@ -183,16 +187,16 @@ radius = 0.35
 height = 1.75
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_HUD"]
-bg_color = Color(0.06, 0.08, 0.12, 0.85)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.25, 0.45, 0.75, 0.8)
-corner_radius_top_left = 6
-corner_radius_top_right = 6
-corner_radius_bottom_right = 6
-corner_radius_bottom_left = 6
+bg_color = Color(0.07, 0.04, 0.04, 0.92)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.82, 0.58, 0.24, 0.92)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
 expand_margin_left = 8.0
 expand_margin_top = 4.0
 expand_margin_right = 8.0

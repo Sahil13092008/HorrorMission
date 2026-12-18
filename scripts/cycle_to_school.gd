@@ -1989,6 +1989,8 @@ func _build_ui() -> void:
 	mission_banner.offset_top = 18
 	mission_banner.offset_right = -130
 	mission_banner.offset_bottom = 74
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		mission_banner.add_theme_stylebox_override("panel", CheckpointManager.make_horror_panel("obsidian", 10, 2))
 	ui_root.add_child(mission_banner)
 	
 	var b_hbox = HBoxContainer.new()
@@ -1997,14 +1999,14 @@ func _build_ui() -> void:
 	banner_label = Label.new()
 	banner_label.text = "🚲 RIDE BICYCLE TO BOYS SCHOOL [रास्ते पर मुड़ते हुए स्कूल पहुँचें]"
 	banner_label.add_theme_font_size_override("font_size", 15)
-	banner_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.3))
+	banner_label.add_theme_color_override("font_color", Color(0.98, 0.86, 0.56))
 	banner_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b_hbox.add_child(banner_label)
 	
 	dist_label = Label.new()
 	dist_label.text = "📍 65M TO CHOWK"
 	dist_label.add_theme_font_size_override("font_size", 15)
-	dist_label.add_theme_color_override("font_color", Color(0.3, 1.0, 0.6))
+	dist_label.add_theme_color_override("font_color", Color(1.0, 0.52, 0.28))
 	b_hbox.add_child(dist_label)
 	
 	skip_btn = Button.new()
@@ -2014,16 +2016,21 @@ func _build_ui() -> void:
 	skip_btn.offset_top = 18
 	skip_btn.offset_right = -20
 	skip_btn.offset_bottom = 74
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		skip_btn.add_theme_stylebox_override("normal", CheckpointManager.make_horror_panel("gold_plaque", 8, 2))
+		skip_btn.add_theme_color_override("font_color", Color(1.0, 0.88, 0.52))
 	skip_btn.pressed.connect(_on_skip_pressed)
 	ui_root.add_child(skip_btn)
 	
 	subtitle_panel = PanelContainer.new()
 	subtitle_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	subtitle_panel.offset_left = 50
-	subtitle_panel.offset_top = -140
+	subtitle_panel.offset_top = -148
 	subtitle_panel.offset_right = -50
-	subtitle_panel.offset_bottom = -25
+	subtitle_panel.offset_bottom = -22
 	subtitle_panel.visible = false
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		subtitle_panel.add_theme_stylebox_override("panel", CheckpointManager.make_horror_panel("parchment_tex", 12, 2))
 	ui_root.add_child(subtitle_panel)
 	
 	var sub_vbox = VBoxContainer.new()
@@ -2032,54 +2039,60 @@ func _build_ui() -> void:
 	speaker_label = Label.new()
 	speaker_label.text = "🎒 तू (YOU / खिलाड़ी)"
 	speaker_label.add_theme_font_size_override("font_size", 16)
-	speaker_label.add_theme_color_override("font_color", Color(0.35, 0.95, 1.0))
+	speaker_label.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45))
 	sub_vbox.add_child(speaker_label)
 	
 	dialogue_label = Label.new()
 	dialogue_label.text = "..."
 	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	dialogue_label.add_theme_font_size_override("font_size", 18)
+	dialogue_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.88))
 	sub_vbox.add_child(dialogue_label)
 	
 	advance_tip = Label.new()
 	advance_tip.text = "[CLICK / SPACE TO CONTINUE ➔]"
 	advance_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	advance_tip.add_theme_font_size_override("font_size", 12)
-	advance_tip.add_theme_color_override("font_color", Color(0.7, 0.7, 0.7))
+	advance_tip.add_theme_color_override("font_color", Color(0.96, 0.78, 0.42))
 	sub_vbox.add_child(advance_tip)
 	
 	_build_touch_controls()
 	
 	arrival_card = PanelContainer.new()
 	arrival_card.set_anchors_preset(Control.PRESET_CENTER)
-	arrival_card.offset_left = -280
-	arrival_card.offset_top = -140
-	arrival_card.offset_right = 280
-	arrival_card.offset_bottom = 140
+	arrival_card.offset_left = -310
+	arrival_card.offset_top = -155
+	arrival_card.offset_right = 310
+	arrival_card.offset_bottom = 155
 	arrival_card.visible = false
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		arrival_card.add_theme_stylebox_override("panel", CheckpointManager.make_horror_panel("parchment_tex", 14, 3))
 	ui_root.add_child(arrival_card)
 	
 	var ac_vbox = VBoxContainer.new()
 	arrival_card.add_child(ac_vbox)
 	
 	var ac_title = Label.new()
-	ac_title.text = "🏆 MISSION COMPLETE: BOYS SCHOOL PLAN FINALIZED!"
+	ac_title.text = "🔱 MISSION COMPLETE: BOYS SCHOOL PLAN FINALIZED!"
 	ac_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ac_title.add_theme_font_size_override("font_size", 18)
-	ac_title.add_theme_color_override("font_color", Color(1.0, 0.85, 0.3))
+	ac_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
 	ac_vbox.add_child(ac_title)
 	
 	var ac_desc = Label.new()
 	ac_desc.text = "बॉयज़ स्कूल के बाहर वाले विशाल मैदान में तीनों दोस्त मिले!\nभानगढ़ खंडहर के अंदर गुप्त रास्ते से दाखिल होने का पूरा प्लान तैयार हुआ।"
 	ac_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ac_desc.add_theme_font_size_override("font_size", 14)
+	ac_desc.add_theme_color_override("font_color", Color(0.95, 0.90, 0.82))
 	ac_vbox.add_child(ac_desc)
 	
 	proceed_btn = Button.new()
 	proceed_btn.text = "🏰 PROCEED TO BHANGARH RUINS / भानगढ़ खंडहर चलें ➔"
 	proceed_btn.custom_minimum_size = Vector2(0, 52)
 	proceed_btn.add_theme_font_size_override("font_size", 16)
-	proceed_btn.add_theme_color_override("font_color", Color(1.0, 0.92, 0.4))
+	proceed_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.84))
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		proceed_btn.add_theme_stylebox_override("normal", CheckpointManager.make_horror_panel("ember_btn", 10, 2))
 	proceed_btn.pressed.connect(_on_proceed_to_bhangarh_pressed)
 	ac_vbox.add_child(proceed_btn)
 

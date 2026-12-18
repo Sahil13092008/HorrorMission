@@ -157,13 +157,20 @@ func _build_ui() -> void:
 	letterbox_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_root.add_child(letterbox_top)
 	
-	# Letterbox Bottom
+	# Letterbox Bottom (Obsidian & Ember Gold Accent)
 	letterbox_bottom = ColorRect.new()
-	letterbox_bottom.color = Color(0.02, 0.02, 0.03, 0.96)
+	letterbox_bottom.color = Color(0.05, 0.025, 0.025, 0.96)
 	letterbox_bottom.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	letterbox_bottom.offset_top = -140
 	letterbox_bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_root.add_child(letterbox_bottom)
+
+	var lb_ember_line = ColorRect.new()
+	lb_ember_line.color = Color(0.88, 0.32, 0.14, 0.85)
+	lb_ember_line.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	lb_ember_line.custom_minimum_size = Vector2(0, 2)
+	lb_ember_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	letterbox_bottom.add_child(lb_ember_line)
 	
 	var sub_margin = MarginContainer.new()
 	sub_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -235,7 +242,7 @@ func _build_ui() -> void:
 	fp_crosshair.visible = false
 	ui_root.add_child(fp_crosshair)
 	
-	# Clean SKIP Button (Top Right)
+	# Clean SKIP Button (Top Right — Gold Plaque)
 	skip_btn = Button.new()
 	skip_btn.text = "SKIP ⏭️"
 	skip_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -243,21 +250,25 @@ func _build_ui() -> void:
 	skip_btn.offset_top = 14
 	skip_btn.offset_right = -20
 	skip_btn.offset_bottom = 54
-	skip_btn.add_theme_color_override("font_color", Color(0.9, 0.9, 0.9))
+	skip_btn.add_theme_color_override("font_color", Color(0.98, 0.88, 0.62))
 	skip_btn.add_theme_font_size_override("font_size", 14)
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		skip_btn.add_theme_stylebox_override("normal", CheckpointManager.make_horror_panel("gold_plaque", 8, 2))
 	skip_btn.pressed.connect(_on_skip_pressed)
 	ui_root.add_child(skip_btn)
 	
-	# Continue Button (Final card)
+	# Continue Button (Final card — Ember Glow)
 	continue_btn = Button.new()
-	continue_btn.text = "▶ START CHAPTER 1 / क्लासरूम शुरू करें"
+	continue_btn.text = "🔱 START CHAPTER 1 / क्लासरूम शुरू करें"
 	continue_btn.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	continue_btn.offset_left = -310
+	continue_btn.offset_left = -330
 	continue_btn.offset_top = -125
 	continue_btn.offset_right = -25
-	continue_btn.offset_bottom = -75
-	continue_btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.45))
+	continue_btn.offset_bottom = -72
+	continue_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.84))
 	continue_btn.add_theme_font_size_override("font_size", 16)
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		continue_btn.add_theme_stylebox_override("normal", CheckpointManager.make_horror_panel("ember_btn", 10, 2))
 	continue_btn.visible = false
 	continue_btn.pressed.connect(_on_continue_pressed)
 	ui_root.add_child(continue_btn)
