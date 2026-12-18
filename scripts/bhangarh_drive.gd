@@ -12,17 +12,25 @@ enum Phase {
 	BOARD_CAR,
 	PLAYABLE_DRIVE,
 	TIME_SKIP_5HR,
+	BHANGARH_APPROACH,
 	MISSION_COMPLETE
 }
 
 var current_phase: Phase = Phase.BOARD_CAR
 
 # --- DRIVING PHYSICS CONSTANTS ---
-const DRIVE_MAX_SPEED: float = 26.0
-const DRIVE_ACCEL: float = 11.5
-const DRIVE_BRAKE: float = 18.0
+const DRIVE_MAX_SPEED: float = 28.0
+const DRIVE_ACCEL: float = 12.5
+const DRIVE_BRAKE: float = 20.0
 const DRIVE_TARGET_Z: float = -245.0
-const ARRIVAL_Z: float = -345.0
+const APPROACH_START_Z: float = -305.0
+const SIGN_500M_Z: float = -345.0
+const JUNCTION_Z: float = -668.0
+const LEFT_ROAD_GOAL_X_OFF: float = -44.0
+
+var junction_x: float = 0.0
+var approach_stage: int = 0
+var blood_board_light: OmniLight3D
 
 var car_pos: Vector3 = Vector3(0.0, 0.0, 0.0)
 var car_yaw: float = 0.0
@@ -220,7 +228,7 @@ func _setup_audio() -> void:
 	audio_voice.volume_db = 4.5
 	a_root.add_child(audio_voice)
 
-	for k in ["bd_board_daksh", "bd_drive_daksh", "bd_drive_aashu", "bd_5hr_later"]:
+	for k in ["bd_board_daksh", "bd_drive_daksh", "bd_drive_aashu", "bd_5hr_later", "bd_500m_sign", "bd_warn_board", "bd_left_turn"]:
 		voice_streams[k] = _load_audio_safe("res://audio/%s.mp3" % k)
 
 func _play_voice(key: String) -> void:
@@ -270,7 +278,90 @@ func _create_noise_pbr_mat(col: Color, bump_scale: float = 0.14, freq: float = 2
 	mat.normal_texture = n_tex
 	return mat
 
+func _make_highway_500m_tex() -> ImageTexture:
+	var w = 512
+	var h = 256
+	var img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 5005
+	for y in range(h):
+		for x in range(w):
+			var edge = x < 14 or x >= w - 14 or y < 14 or y >= h - 14
+			var inner = x < 22 or x >= w - 22 or y < 22 or y >= h - 22
+			var col = Color(0.05, 0.30, 0.14)
+			if not edge and inner:
+				col = Color(0.90, 0.90, 0.86)
+			elif edge:
+				col = Color(0.04, 0.20, 0.09)
+			var grime = rng.randf_range(-0.03, 0.03)
+			if y > h - 55 and rng.randf() < 0.35:
+				col = col.lerp(Color(0.16, 0.13, 0.09), 0.35)
+			img.set_pixel(x, y, Color(clampf(col.r + grime, 0.0, 1.0), clampf(col.g + grime, 0.0, 1.0), clampf(col.b + grime, 0.0, 1.0), 1.0))
+	return ImageTexture.create_from_image(img)
+
+func _make_blood_warning_tex() -> ImageTexture:
+	var w = 512
+	var h = 256
+	var img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 6669
+	# Weathered rusted pale-yellow steel background
+	for y in range(h):
+		for x in range(w):
+			var dist_edge = mini(mini(x, w - 1 - x), mini(y, h - 1 - y))
+			var col = Color(0.68, 0.62, 0.46)
+			if dist_edge < 10:
+				col = Color(0.16, 0.08, 0.06)
+			elif dist_edge < 18:
+				col = Color(0.52, 0.05, 0.05)
+			var rust = rng.randf_range(-0.05, 0.04)
+			if dist_edge < 42 and rng.randf() < 0.45:
+				col = col.lerp(Color(0.24, 0.12, 0.08), 0.42)
+			img.set_pixel(x, y, Color(clampf(col.r + rust, 0.0, 1.0), clampf(col.g + rust, 0.0, 1.0), clampf(col.b + rust, 0.0, 1.0), 1.0))
+
+	# Draw blood splatters and dripping streaks across the metal signboard
+	for _s in range(42):
+		var cx = rng.randi_range(28, w - 28)
+		var cy = rng.randi_range(24, h - 50)
+		var rad = rng.randi_range(6, 22)
+		for dy in range(-rad, rad + 1):
+			for dx in range(-rad, rad + 1):
+				var px = cx + dx
+				var py = cy + dy
+				if px >= 0 and px < w and py >= 0 and py < h:
+					var d = sqrt(float(dx * dx + dy * dy))
+					if d <= float(rad) * rng.randf_range(0.65, 1.05):
+						var dark = rng.randf_range(0.0, 0.18)
+						img.set_pixel(px, py, Color(0.55 - dark, 0.02, 0.02, 1.0))
+		# Vertical blood drip from splatter
+		var drip_len = rng.randi_range(18, 92)
+		var drip_w = rng.randi_range(2, 5)
+		for dy in range(drip_len):
+			var py = cy + dy
+			if py >= h - 4: break
+			for dx in range(-drip_w / 2, drip_w / 2 + 1):
+				var px = cx + dx
+				if px >= 0 and px < w:
+					var fade = clampf(1.0 - float(dy) / float(drip_len) * 0.4, 0.45, 1.0)
+					img.set_pixel(px, py, Color(0.48 * fade, 0.015, 0.015, 1.0))
+
+	# Painted huge Crimson Blood LEFT ARROW (<-) near bottom-left/center-left!
+	for y in range(165, 228):
+		for x in range(110, 402):
+			var in_shaft = absf(float(y - 196)) <= 13.0 and x >= 175 and x <= 395
+			var in_head = x >= 112 and x <= 185 and absf(float(y - 196)) <= float(x - 110) * 0.55
+			if in_shaft or in_head:
+				img.set_pixel(x, y, Color(0.76, 0.03, 0.03, 1.0))
+				if y > 205 and rng.randf() < 0.12:
+					for dy in range(rng.randi_range(8, 30)):
+						if y + dy < h - 2:
+							img.set_pixel(x, y + dy, Color(0.50, 0.015, 0.015, 1.0))
+
+	return ImageTexture.create_from_image(img)
+
 func _build_highway_world() -> void:
+	junction_x = _road_center_x(APPROACH_START_Z)
+
 	var mat_asphalt = _create_noise_pbr_mat(Color(0.08, 0.08, 0.095), 0.16, 2.8, 0.88)
 	var mat_dirt = _create_noise_pbr_mat(Color(0.11, 0.085, 0.065), 0.18, 2.4, 0.95)
 	var mat_dash = _create_mat(Color(0.88, 0.72, 0.24), 0.7)
@@ -280,6 +371,7 @@ func _build_highway_world() -> void:
 	var mat_fol2 = _create_mat(Color(0.03, 0.09, 0.05), 0.95)
 	var mat_refl = _create_mat(Color(1.0, 0.45, 0.12), 0.2, 0.0, Color(1.0, 0.42, 0.12), 2.5)
 	var mat_stone = _create_noise_pbr_mat(Color(0.24, 0.20, 0.17), 0.22, 2.0, 0.92)
+	var mat_steel = _create_mat(Color(0.22, 0.23, 0.26), 0.48, 0.75)
 
 	var w_root = Node3D.new()
 	w_root.name = "JungleHighwayWorld"
@@ -288,9 +380,9 @@ func _build_highway_world() -> void:
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 7731
 
-	# 48 road segments from Z = +24 down to Z = -360
+	# 86 road segments from Z = +24 down to Z = -664 (ending cleanly at T-Junction JUNCTION_Z = -668)
 	var seg_len = 8.0
-	for i in range(48):
+	for i in range(86):
 		var z0 = 24.0 - float(i) * seg_len
 		var z1 = z0 - seg_len
 		var zc = (z0 + z1) * 0.5
@@ -347,7 +439,7 @@ func _build_highway_world() -> void:
 		# Dense forest trees along both sides (and ruined Aravalli stone hills after Z < -280!)
 		for side in [-1.0, 1.0]:
 			for t in range(3):
-				var tx = side * rng.randf_range(5.6, 17.5)
+				var tx = side * rng.randf_range(5.8, 17.5)
 				var tz = rng.randf_range(-3.6, 3.6)
 				var th = rng.randf_range(6.8, 12.8)
 				var tr = rng.randf_range(0.22, 0.44)
@@ -366,37 +458,261 @@ func _build_highway_world() -> void:
 				cr.material = mat_fol1 if (i + t) % 2 == 0 else mat_fol2
 				seg.add_child(cr)
 
-		if zc < -290.0 and i % 2 == 0:
+		if zc < -290.0 and i % 3 == 0:
 			for side in [-1.0, 1.0]:
 				var hill = CSGBox3D.new()
-				hill.size = Vector3(10.0, rng.randf_range(8.0, 16.0), 9.0)
-				hill.position = Vector3(side * 19.0, 5.0, 0.0)
+				hill.size = Vector3(11.0, rng.randf_range(8.0, 17.0), 10.0)
+				hill.position = Vector3(side * 20.5, 5.0, 0.0)
 				hill.material = mat_stone
 				seg.add_child(hill)
 
-	# Post-5-Hour Bhangarh Outskirts Milestone & Warning Arch around ARRIVAL_Z (-345)
-	var sign_x = _road_center_x(-358.0) - 4.7
-	var s_post = CSGCylinder3D.new()
-	s_post.radius = 0.08
-	s_post.height = 2.6
-	s_post.position = Vector3(sign_x, 1.3, -358.0)
-	s_post.material = _create_mat(Color(0.2, 0.2, 0.22), 0.5, 0.7)
-	w_root.add_child(s_post)
+	# --------------------------------------------------------------
+	# BOARD 1: "BHANGARH FORT — 500 M" Highway Board at SIGN_500M_Z (-345)
+	# --------------------------------------------------------------
+	var tex_500m = _make_highway_500m_tex()
+	var mat_500m_board = StandardMaterial3D.new()
+	mat_500m_board.albedo_texture = tex_500m
+	mat_500m_board.roughness = 0.45
 
-	var s_board = CSGBox3D.new()
-	s_board.size = Vector3(3.4, 1.35, 0.12)
-	s_board.position = Vector3(sign_x + 0.6, 2.25, -358.0)
-	s_board.rotation_degrees = Vector3(0.0, 16.0, 0.0)
-	s_board.material = _create_mat(Color(0.08, 0.04, 0.04), 0.6)
-	w_root.add_child(s_board)
+	var b500_x = junction_x - 5.1
+	for px in [-1.25, 1.25]:
+		var p = CSGCylinder3D.new()
+		p.radius = 0.075; p.height = 3.3
+		p.position = Vector3(b500_x + px, 1.65, SIGN_500M_Z)
+		p.material = mat_steel
+		w_root.add_child(p)
 
-	var s_lbl = Label3D.new()
-	s_lbl.text = "⚠ पुरातत्व विभाग चेतावनी\nभानगढ़ किला — 1 KM\nसूर्यास्त के बाद प्रवेश वर्जित!"
-	s_lbl.font_size = 18
-	s_lbl.modulate = Color(1.0, 0.82, 0.30)
-	s_lbl.position = Vector3(sign_x + 0.62, 2.25, -357.92)
-	s_lbl.rotation_degrees = Vector3(0.0, 16.0, 0.0)
-	w_root.add_child(s_lbl)
+	var board_500 = CSGBox3D.new()
+	board_500.size = Vector3(3.7, 1.7, 0.10)
+	board_500.position = Vector3(b500_x, 2.55, SIGN_500M_Z)
+	board_500.rotation_degrees = Vector3(0.0, 16.0, 0.0)
+	board_500.material = mat_500m_board
+	w_root.add_child(board_500)
+
+	var lbl_500 = Label3D.new()
+	lbl_500.text = "▲  BHANGARH FORT  —  500 M\nभानगढ़ किला  —  500 मीटर\nसूर्यास्त के बाद प्रवेश वर्जित"
+	lbl_500.font_size = 22
+	lbl_500.outline_size = 6
+	lbl_500.modulate = Color(1.0, 0.96, 0.85)
+	lbl_500.outline_modulate = Color(0.04, 0.12, 0.06)
+	lbl_500.position = Vector3(0.0, 0.0, 0.06)
+	board_500.add_child(lbl_500)
+
+	# Milestone Stone on right shoulder (0.5 KM) + warm flickering roadside lamp
+	var ms = CSGBox3D.new()
+	ms.size = Vector3(0.55, 0.88, 0.28)
+	ms.position = Vector3(junction_x + 4.9, 0.44, SIGN_500M_Z)
+	ms.material = _create_mat(Color(0.86, 0.86, 0.82), 0.75)
+	w_root.add_child(ms)
+	var ms_top = CSGBox3D.new()
+	ms_top.size = Vector3(0.56, 0.30, 0.30)
+	ms_top.position = Vector3(0.0, 0.30, 0.0)
+	ms_top.material = _create_mat(Color(0.92, 0.72, 0.14), 0.65)
+	ms.add_child(ms_top)
+	var ms_lbl = Label3D.new()
+	ms_lbl.text = "BHANGARH\n500 M"
+	ms_lbl.font_size = 14
+	ms_lbl.modulate = Color(0.10, 0.10, 0.12)
+	ms_lbl.position = Vector3(0.0, 0.08, 0.16)
+	ms.add_child(ms_lbl)
+
+	var lamp_500 = OmniLight3D.new()
+	lamp_500.light_color = Color(1.0, 0.82, 0.48)
+	lamp_500.light_energy = 4.2
+	lamp_500.omni_range = 14.0
+	lamp_500.position = Vector3(b500_x + 0.8, 3.9, SIGN_500M_Z + 1.5)
+	w_root.add_child(lamp_500)
+
+	# --------------------------------------------------------------
+	# T-JUNCTION PAD + DEAD-END BARRICADE + BLOOD-STAINED WARNING BOARD
+	# --------------------------------------------------------------
+	var junc_pad = CSGBox3D.new()
+	junc_pad.size = Vector3(13.0, 0.12, 13.0)
+	junc_pad.position = Vector3(junction_x, -0.06, JUNCTION_Z)
+	junc_pad.material = mat_asphalt
+	w_root.add_child(junc_pad)
+
+	var dead_dirt = CSGBox3D.new()
+	dead_dirt.size = Vector3(54.0, 0.16, 36.0)
+	dead_dirt.position = Vector3(junction_x, -0.10, JUNCTION_Z - 20.0)
+	dead_dirt.material = mat_dirt
+	w_root.add_child(dead_dirt)
+
+	# Road-painted LEFT TURN Arrow (<-) on asphalt
+	var arr_shaft = CSGBox3D.new()
+	arr_shaft.size = Vector3(3.4, 0.02, 0.48)
+	arr_shaft.position = Vector3(junction_x - 0.6, 0.015, JUNCTION_Z + 0.6)
+	arr_shaft.material = mat_dash
+	w_root.add_child(arr_shaft)
+	var arr_tip_t = CSGBox3D.new()
+	arr_tip_t.size = Vector3(1.5, 0.02, 0.42)
+	arr_tip_t.position = Vector3(junction_x - 1.9, 0.015, JUNCTION_Z + 0.12)
+	arr_tip_t.rotation_degrees = Vector3(0.0, 38.0, 0.0)
+	arr_tip_t.material = mat_dash
+	w_root.add_child(arr_tip_t)
+	var arr_tip_b = CSGBox3D.new()
+	arr_tip_b.size = Vector3(1.5, 0.02, 0.42)
+	arr_tip_b.position = Vector3(junction_x - 1.9, 0.015, JUNCTION_Z + 1.08)
+	arr_tip_b.rotation_degrees = Vector3(0.0, -38.0, 0.0)
+	arr_tip_b.material = mat_dash
+	w_root.add_child(arr_tip_b)
+
+	# Red/White Concrete Jersey Barricade blocking straight (-Z) at JUNCTION_Z - 6.2
+	var mat_bar_red = _create_mat(Color(0.85, 0.12, 0.10), 0.7)
+	var mat_bar_wht = _create_mat(Color(0.88, 0.88, 0.86), 0.7)
+	for bi in range(4):
+		var bx = junction_x - 3.3 + float(bi) * 2.2
+		var bar = CSGBox3D.new()
+		bar.size = Vector3(2.05, 0.95, 0.55)
+		bar.position = Vector3(bx, 0.48, JUNCTION_Z - 6.4)
+		bar.material = mat_bar_red if bi % 2 == 0 else mat_bar_wht
+		w_root.add_child(bar)
+		var beac = CSGSphere3D.new()
+		beac.radius = 0.14
+		beac.position = Vector3(0.0, 0.56, 0.0)
+		beac.material = _create_mat(Color(1.0, 0.15, 0.08), 0.15, 0.0, Color(1.0, 0.12, 0.06), 4.5)
+		bar.add_child(beac)
+
+	# BLOOD-STAINED WARNING BOARD ("WARNING BHANGARH FORT <- LEFT") facing +Z!
+	var tex_blood = _make_blood_warning_tex()
+	var mat_blood_board = StandardMaterial3D.new()
+	mat_blood_board.albedo_texture = tex_blood
+	mat_blood_board.roughness = 0.28
+	mat_blood_board.emission_enabled = true
+	mat_blood_board.emission_texture = tex_blood
+	mat_blood_board.emission_energy_multiplier = 0.28
+
+	for px in [-1.85, 1.85]:
+		var bp = CSGCylinder3D.new()
+		bp.radius = 0.10; bp.height = 4.2
+		bp.position = Vector3(junction_x + px, 2.1, JUNCTION_Z - 7.6)
+		bp.material = mat_steel
+		w_root.add_child(bp)
+
+	var warn_board = CSGBox3D.new()
+	warn_board.size = Vector3(5.2, 2.55, 0.14)
+	warn_board.position = Vector3(junction_x, 2.85, JUNCTION_Z - 7.6)
+	warn_board.material = mat_blood_board
+	w_root.add_child(warn_board)
+
+	var w_lbl_top = Label3D.new()
+	w_lbl_top.text = "☠  W A R N I N G  ☠"
+	w_lbl_top.font_size = 36
+	w_lbl_top.outline_size = 8
+	w_lbl_top.modulate = Color(0.96, 0.06, 0.05)
+	w_lbl_top.outline_modulate = Color(0.08, 0.0, 0.0)
+	w_lbl_top.position = Vector3(0.0, 0.80, 0.09)
+	warn_board.add_child(w_lbl_top)
+
+	var w_lbl_mid = Label3D.new()
+	w_lbl_mid.text = "BHANGARH FORT  |  भानगढ़ किला\nख़तरा — सूर्यास्त के बाद प्रवेश मौत है!"
+	w_lbl_mid.font_size = 20
+	w_lbl_mid.outline_size = 6
+	w_lbl_mid.modulate = Color(0.82, 0.04, 0.04)
+	w_lbl_mid.outline_modulate = Color(0.06, 0.0, 0.0)
+	w_lbl_mid.position = Vector3(0.0, 0.16, 0.09)
+	warn_board.add_child(w_lbl_mid)
+
+	var w_lbl_left = Label3D.new()
+	w_lbl_left.text = "⬅⬅  LEFT TURN  |  बाएँ मुड़ें"
+	w_lbl_left.font_size = 26
+	w_lbl_left.outline_size = 7
+	w_lbl_left.modulate = Color(1.0, 0.14, 0.10)
+	w_lbl_left.outline_modulate = Color(0.12, 0.0, 0.0)
+	w_lbl_left.position = Vector3(0.0, -0.58, 0.09)
+	warn_board.add_child(w_lbl_left)
+
+	blood_board_light = OmniLight3D.new()
+	blood_board_light.light_color = Color(1.0, 0.16, 0.10)
+	blood_board_light.light_energy = 6.5
+	blood_board_light.omni_range = 18.0
+	blood_board_light.position = Vector3(junction_x, 4.4, JUNCTION_Z - 5.2)
+	w_root.add_child(blood_board_light)
+
+	# Dense dead trees & jagged Aravalli rocky wall behind dead-end
+	for d_i in range(10):
+		var dx = junction_x - 22.0 + float(d_i) * 4.8
+		var hill_b = CSGBox3D.new()
+		hill_b.size = Vector3(7.5, rng.randf_range(9.0, 17.0), 8.0)
+		hill_b.position = Vector3(dx, 4.8, JUNCTION_Z - 16.5)
+		hill_b.material = mat_stone
+		w_root.add_child(hill_b)
+
+	# --------------------------------------------------------------
+	# LEFT TURN ROAD TO BHANGARH FORT (Extending along -X at Z = JUNCTION_Z)
+	# --------------------------------------------------------------
+	for li in range(8):
+		var lx = junction_x - 10.5 - float(li) * 10.0
+		var l_seg = Node3D.new()
+		l_seg.position = Vector3(lx, 0.0, JUNCTION_Z)
+		w_root.add_child(l_seg)
+
+		var l_road = CSGBox3D.new()
+		l_road.size = Vector3(10.4, 0.12, 9.2)
+		l_road.position = Vector3(0.0, -0.06, 0.0)
+		l_road.material = mat_asphalt
+		l_seg.add_child(l_road)
+
+		var l_dash = CSGBox3D.new()
+		l_dash.size = Vector3(4.2, 0.02, 0.16)
+		l_dash.position = Vector3(0.0, 0.01, 0.0)
+		l_dash.material = mat_dash
+		l_seg.add_child(l_dash)
+
+		for side in [-1.0, 1.0]:
+			var ld = CSGBox3D.new()
+			ld.size = Vector3(10.6, 0.16, 20.0)
+			ld.position = Vector3(0.0, -0.10, side * 14.6)
+			ld.material = mat_dirt
+			l_seg.add_child(ld)
+
+			var lel = CSGBox3D.new()
+			lel.size = Vector3(10.4, 0.02, 0.14)
+			lel.position = Vector3(0.0, 0.01, side * 4.25)
+			lel.material = mat_edge
+			l_seg.add_child(lel)
+
+			# Ruined sandstone pillar + eerie torch along Bhangarh approach
+			if li % 2 == 1:
+				var pil = CSGBox3D.new()
+				pil.size = Vector3(0.9, 2.8, 0.9)
+				pil.position = Vector3(0.0, 1.4, side * 5.6)
+				pil.material = mat_stone
+				l_seg.add_child(pil)
+
+				var lantern = CSGSphere3D.new()
+				lantern.radius = 0.22
+				lantern.position = Vector3(0.0, 2.95, side * 5.6)
+				lantern.material = _create_mat(Color(1.0, 0.45, 0.14), 0.2, 0.0, Color(1.0, 0.35, 0.08), 3.6)
+				l_seg.add_child(lantern)
+
+				var lt = OmniLight3D.new()
+				lt.light_color = Color(1.0, 0.55, 0.22)
+				lt.light_energy = 2.8
+				lt.omni_range = 13.0
+				lt.position = Vector3(0.0, 3.1, side * 5.6)
+				l_seg.add_child(lt)
+
+			for t in range(2):
+				var tx = rng.randf_range(-4.0, 4.0)
+				var tz = side * rng.randf_range(6.4, 15.0)
+				var th = rng.randf_range(6.5, 11.5)
+				var trunk = CSGCylinder3D.new()
+				trunk.radius = 0.28; trunk.height = th
+				trunk.position = Vector3(tx, th * 0.48, tz)
+				trunk.material = mat_bark
+				l_seg.add_child(trunk)
+				var cr = CSGSphere3D.new()
+				cr.radius = rng.randf_range(1.8, 2.9)
+				cr.position = Vector3(tx, th * 0.85, tz)
+				cr.material = mat_fol2
+				l_seg.add_child(cr)
+
+			var l_hill = CSGBox3D.new()
+			l_hill.size = Vector3(11.0, rng.randf_range(8.0, 15.0), 9.0)
+			l_hill.position = Vector3(0.0, 4.5, side * 19.0)
+			l_hill.material = mat_stone
+			l_seg.add_child(l_hill)
 
 # ==============================================================
 # 3. HIGH-DETAIL 5-SEATER RESCUE SUV + ALL 5 FRIENDS SEATED INSIDE
@@ -1087,14 +1403,14 @@ func _build_ui() -> void:
 	end_card.add_child(ec_vb)
 
 	var ec_title = Label.new()
-	ec_title.text = "🔱 5 HOURS LATER — भानगढ़ की सीमा पर पहुँचे!"
+	ec_title.text = "⬅️ भानगढ़ फोर्ट रोड पर मुड़ चुके हैं!"
 	ec_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ec_title.add_theme_font_size_override("font_size", 20)
 	ec_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
 	ec_vb.add_child(ec_title)
 
 	var ec_desc = Label.new()
-	ec_desc.text = "पाँच घंटे जंगल और पहाड़ी रास्तों में गाड़ी चलाने के बाद\nपाँचों दोस्त भानगढ़ किले के ठीक बाहर पहुँच चुके हैं!\nअब आगे क्या होगा — किले के अंदर कृपाल कहाँ है?!"
+	ec_desc.text = "500 मीटर आगे जाकर खून से लिखा WARNING बोर्ड देखा\nऔर पाँचों दोस्तों ने बाएँ (LEFT) मुड़कर भानगढ़ किले का रास्ता पकड़ लिया!\nअगले हिस्से में भानगढ़ किले का पूरा माहौल आपका इंतज़ार कर रहा है!"
 	ec_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ec_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ec_desc.add_theme_font_size_override("font_size", 15)
@@ -1237,27 +1553,60 @@ func _trigger_5hr_time_skip() -> void:
 	await tw_ts_out.finished
 	time_skip_card.visible = false
 
-	# Teleport SUV near haunted Aravalli Bhangarh Warning Signboard -> reveal morning/pre-dawn mist arrival!
-	car_pos = Vector3(_road_center_x(ARRIVAL_Z), 0.0, ARRIVAL_Z)
+	# Teleport SUV onto straight Aravalli Bhangarh Approach facing "BHANGARH FORT 500M" board!
+	car_pos = Vector3(junction_x, 0.0, APPROACH_START_Z)
 	car_yaw = 0.0
 	car_speed = 0.0
+	steer_input = 0.0
+	approach_stage = 0
 	suv_root.position = car_pos
 	suv_root.rotation.y = 0.0
-	is_cockpit_pov = false
+	is_cockpit_pov = true
+	look_yaw_off = 0.0
+	look_pitch_off = -0.04
 	_apply_camera_pov()
-	cam_pivot.rotation = Vector3(-0.08, 0.16, 0.0)
-	cam.position = Vector3(1.1, 0.35, 4.6)
 
-	if audio_engine: audio_engine.stop()
+	if audio_engine:
+		audio_engine.volume_db = -10.0
+		if audio_engine.stream and not audio_engine.playing:
+			audio_engine.play()
+
 	var tw_in = create_tween()
 	tw_in.tween_property(fade_overlay, "color:a", 0.0, 1.1)
 	await tw_in.finished
 
-	banner_label.text = "🔱 5 HOURS LATER — भानगढ़ किले की सीमा!"
-	speed_label.text = "📍 BHANGARH 1 KM"
-	await get_tree().create_timer(1.6).timeout
+	current_phase = Phase.BHANGARH_APPROACH
+	if CheckpointManager:
+		CheckpointManager.set_control_mode("vehicle")
+		CheckpointManager.set_controls_suppressed(false)
 
+	banner_label.text = "🚗 5 HOURS LATER — सामने 'BHANGARH FORT 500M' बोर्ड है! आगे बढ़ें!"
+	speed_label.text = "🚗 0 KM/H | 🏰 500 M"
+	_show_toast("🌙 5 घंटे बाद... सामने 'BHANGARH FORT 500M' बोर्ड दिख रहा है—[W/GAS] से आगे बढ़ें!", 5.0)
+
+func _finish_left_turn_arrival() -> void:
+	if current_phase != Phase.BHANGARH_APPROACH:
+		return
 	current_phase = Phase.MISSION_COMPLETE
+	if subtitle_panel: subtitle_panel.visible = false
+	if CheckpointManager:
+		CheckpointManager.set_controls_suppressed(true)
+
+	is_cockpit_pov = false
+	_apply_camera_pov()
+	cam_pivot.rotation = Vector3(-0.08, -0.35, 0.0)
+	cam.position = Vector3(-1.4, 0.55, 5.0)
+
+	if audio_engine:
+		var tw_a = create_tween()
+		tw_a.tween_property(audio_engine, "volume_db", -32.0, 1.1)
+	var tw_s = create_tween()
+	tw_s.tween_property(self, "car_speed", 0.0, 0.9)
+
+	banner_label.text = "⬅️ भानगढ़ किले के रास्ते पर मोड़ ले लिया!"
+	speed_label.text = "📍 BHANGARH ROAD"
+	await get_tree().create_timer(1.6).timeout
+	if audio_engine: audio_engine.stop()
 	end_card.visible = true
 
 # ==============================================================
@@ -1303,7 +1652,7 @@ func _show_toast(msg: String, duration: float = 3.5) -> void:
 	toast_timer = duration
 
 func _toggle_camera_pov() -> void:
-	if current_phase != Phase.PLAYABLE_DRIVE: return
+	if current_phase not in [Phase.PLAYABLE_DRIVE, Phase.BHANGARH_APPROACH]: return
 	is_cockpit_pov = not is_cockpit_pov
 	_apply_camera_pov()
 
@@ -1317,7 +1666,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V:
 		_toggle_camera_pov()
 
-	if current_phase == Phase.PLAYABLE_DRIVE:
+	if current_phase in [Phase.PLAYABLE_DRIVE, Phase.BHANGARH_APPROACH]:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed and event.position.y > 110 and event.position.y < 520:
 				is_dragging_look = true
@@ -1338,6 +1687,10 @@ func _input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	anim_time += delta
 
+	if blood_board_light:
+		var flk = sin(anim_time * 13.0) * sin(anim_time * 27.0)
+		blood_board_light.light_energy = 6.5 if flk > -0.35 else 1.4
+
 	if toast_timer > 0.0:
 		toast_timer -= delta
 		if toast_timer <= 0.0 and toast_panel:
@@ -1347,7 +1700,7 @@ func _process(delta: float) -> void:
 		for i in range(out_friends.size()):
 			_animate_limbs(out_friends[i], anim_time + float(i) * 0.25, true)
 
-	if current_phase == Phase.PLAYABLE_DRIVE:
+	if current_phase in [Phase.PLAYABLE_DRIVE, Phase.BHANGARH_APPROACH]:
 		var throttle: float = 0.0
 		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or Input.is_action_pressed("move_forward") or Input.is_action_pressed("ui_up"):
 			throttle += 1.0
@@ -1369,17 +1722,35 @@ func _process(delta: float) -> void:
 		else:
 			car_speed = lerpf(car_speed, 0.0, delta * 1.6)
 
-		if absf(car_speed) > 0.4:
+		var in_junction = current_phase == Phase.BHANGARH_APPROACH and car_pos.z <= -656.0 and car_pos.x >= junction_x - 4.2
+		if absf(car_speed) > 0.4 or (in_junction and absf(st_raw) > 0.1 and throttle > 0.05):
 			var steer_sign = 1.0 if car_speed >= 0.0 else -1.0
-			car_yaw += steer_input * 1.15 * steer_sign * delta * minf(1.0, absf(car_speed) / 8.0)
+			var turn_gain = 1.50 if in_junction else 1.15
+			var spd_factor = 0.75 if (in_junction and absf(car_speed) < 6.0) else minf(1.0, absf(car_speed) / 8.0)
+			car_yaw += steer_input * turn_gain * steer_sign * delta * spd_factor
 
 		var fwd = Vector3(-sin(car_yaw), 0.0, -cos(car_yaw))
 		car_pos += fwd * car_speed * delta
-		car_pos.z = minf(car_pos.z, 6.0)
 
-		# Keep SUV smoothly within highway shoulders around curve center
-		var cx = _road_center_x(car_pos.z)
-		car_pos.x = clampf(car_pos.x, cx - 3.3, cx + 3.3)
+		if current_phase == Phase.PLAYABLE_DRIVE:
+			car_pos.z = minf(car_pos.z, 6.0)
+			var cx = _road_center_x(car_pos.z)
+			car_pos.x = clampf(car_pos.x, cx - 3.3, cx + 3.3)
+		else:
+			car_pos.z = minf(car_pos.z, APPROACH_START_Z + 5.0)
+			if car_pos.x < junction_x - 4.2:
+				# Turned onto Left Bhangarh Fort Road (-X direction)
+				car_pos.z = clampf(car_pos.z, JUNCTION_Z - 3.3, JUNCTION_Z + 3.3)
+				car_pos.x = maxf(car_pos.x, junction_x - 76.0)
+			elif car_pos.z <= -661.5:
+				# Inside T-Junction Box: block straight dead-end & right shoulder, keep LEFT open!
+				car_pos.x = minf(car_pos.x, junction_x + 3.3)
+				if car_pos.z < JUNCTION_Z - 4.2:
+					car_pos.z = JUNCTION_Z - 4.2
+					if car_speed > 1.0:
+						car_speed *= 0.65
+			else:
+				car_pos.x = clampf(car_pos.x, junction_x - 3.3, junction_x + 3.3)
 
 		suv_root.position = car_pos
 		suv_root.rotation.y = car_yaw
@@ -1399,20 +1770,45 @@ func _process(delta: float) -> void:
 		if audio_engine:
 			audio_engine.pitch_scale = lerpf(audio_engine.pitch_scale, 0.85 + absf(car_speed) / DRIVE_MAX_SPEED * 0.75, delta * 5.0)
 
-		var dist_driven = maxf(0.0, -car_pos.z)
-		var rem_m = max(0, int(-DRIVE_TARGET_Z - dist_driven))
-		speed_label.text = "🚗 %d KM/H | %d M" % [int(absf(car_speed) * 3.2), rem_m]
+		if current_phase == Phase.PLAYABLE_DRIVE:
+			var dist_driven = maxf(0.0, -car_pos.z)
+			var rem_m = max(0, int(-DRIVE_TARGET_Z - dist_driven))
+			speed_label.text = "🚗 %d KM/H | %d M" % [int(absf(car_speed) * 3.2), rem_m]
 
-		# Mid-drive voiced chats inside the SUV!
-		if dist_driven >= 55.0 and drive_chat_stage == 0:
-			drive_chat_stage = 1
-			_trigger_drive_bubble("😎 दक्ष (DAKSH)", tex_avatar_daksh, Color(0.28, 0.95, 0.72), "bd_drive_daksh", "\"संभाल के चलाना भाई! जंगल का हाईवे बड़ा घुमावदार और सुनसान है—हेडलाइट हाई बीम पर रखना!\"")
-		elif dist_driven >= 140.0 and drive_chat_stage == 1:
-			drive_chat_stage = 2
-			_trigger_drive_bubble("👓 आशुतोष (AASHUTOSH)", tex_avatar_aashu, Color(0.45, 0.82, 1.0), "bd_drive_aashu", "\"अभी भानगढ़ पहुँचने में करीब पाँच घंटे का सफ़र बाकी है। रात काफी गहरी हो चुकी है—सीधे चलते रहो!\"")
+			# Mid-drive voiced chats inside the SUV!
+			if dist_driven >= 55.0 and drive_chat_stage == 0:
+				drive_chat_stage = 1
+				_trigger_drive_bubble("😎 दक्ष (DAKSH)", tex_avatar_daksh, Color(0.28, 0.95, 0.72), "bd_drive_daksh", "\"संभाल के चलाना भाई! जंगल का हाईवे बड़ा घुमावदार और सुनसान है—हेडलाइट हाई बीम पर रखना!\"")
+			elif dist_driven >= 140.0 and drive_chat_stage == 1:
+				drive_chat_stage = 2
+				_trigger_drive_bubble("👓 आशुतोष (AASHUTOSH)", tex_avatar_aashu, Color(0.45, 0.82, 1.0), "bd_drive_aashu", "\"अभी भानगढ़ पहुँचने में करीब पाँच घंटे का सफ़र बाकी है। रात काफी गहरी हो चुकी है—सीधे चलते रहो!\"")
 
-		if car_pos.z <= DRIVE_TARGET_Z:
-			_trigger_5hr_time_skip()
+			if car_pos.z <= DRIVE_TARGET_Z:
+				_trigger_5hr_time_skip()
+		else:
+			if car_pos.x >= junction_x - 4.2:
+				var disp_m = clampi(int(round((car_pos.z - JUNCTION_Z) / (SIGN_500M_Z - JUNCTION_Z) * 500.0)), 0, 560)
+				speed_label.text = "🚗 %d KM/H | 🏰 %d M" % [int(absf(car_speed) * 3.2), disp_m]
+			else:
+				var left_prog = clampi(int(round((junction_x - 4.2 - car_pos.x) / absf(LEFT_ROAD_GOAL_X_OFF + 4.2) * 100.0)), 0, 100)
+				speed_label.text = "🚗 %d KM/H | ⬅️ %d%%" % [int(absf(car_speed) * 3.2), left_prog]
+
+			if approach_stage == 0 and car_pos.z <= SIGN_500M_Z + 18.0:
+				approach_stage = 1
+				banner_label.text = "🏰 BHANGARH FORT — 500 M: सीधे 500 मीटर आगे बढ़ें!"
+				_trigger_drive_bubble("🎒 साहिल (SAHIL)", tex_avatar_sahil, Color(1.0, 0.82, 0.42), "bd_500m_sign", "\"देखो सामने बोर्ड आ गया — भानगढ़ फोर्ट 500 मीटर! तैयार हो जाओ भाई लोग, बस 500m आगे ही है!\"")
+			elif approach_stage == 1 and car_pos.z <= JUNCTION_Z + 38.0:
+				approach_stage = 2
+				banner_label.text = "☠️ खून से लिखा WARNING बोर्ड! [A / LEFT] दबाकर बाएँ (LEFT) मुड़ें!"
+				_show_toast("⬅️ आगे रास्ता बंद है! [A / LEFT] दबाकर बाएँ भानगढ़ रोड पर मुड़ें!", 5.0)
+				_trigger_drive_bubble("🔥 शिवम (SHIVAM)", tex_avatar_shivam, Color(1.0, 0.56, 0.34), "bd_warn_board", "\"अरे भाई रोक गाड़ी! देख उस बोर्ड पर लाल खून से WARNING भानगढ़ फोर्ट लिखा है! आगे रास्ता बंद है — यहीं से लेफ्ट मोड़ ले!\"")
+			elif approach_stage == 2 and car_pos.x < junction_x - 8.5:
+				approach_stage = 3
+				banner_label.text = "⬅️ भानगढ़ फोर्ट रोड! सीधे अंदर की तरफ बढ़ें..."
+				_trigger_drive_bubble("👓 आशुतोष (AASHUTOSH)", tex_avatar_aashu, Color(0.45, 0.82, 1.0), "bd_left_turn", "\"लो हमने लेफ्ट मोड़ ले लिया! अब यही डरावना रास्ता सीधा भानगढ़ किले के अंदर जाता है — संभाल के चलो!\"")
+
+			if car_pos.x <= junction_x + LEFT_ROAD_GOAL_X_OFF:
+				_finish_left_turn_arrival()
 
 func _trigger_drive_bubble(spk: String, av: Texture2D, col: Color, v_key: String, txt: String) -> void:
 	if not subtitle_panel: return
@@ -1424,5 +1820,5 @@ func _trigger_drive_bubble(spk: String, av: Texture2D, col: Color, v_key: String
 	can_advance_dialogue = false
 	_play_voice(v_key)
 	await get_tree().create_timer(4.8).timeout
-	if current_phase == Phase.PLAYABLE_DRIVE and dialogue_label.text == txt:
+	if current_phase in [Phase.PLAYABLE_DRIVE, Phase.BHANGARH_APPROACH] and dialogue_label.text == txt:
 		subtitle_panel.visible = false
