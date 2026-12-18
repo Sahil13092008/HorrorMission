@@ -1,0 +1,1594 @@
+extends Node3D
+
+# ==============================================================
+# BHANGARH_FORT.GD — CHAPTER 11
+# Full Moonlit Bhangarh Fort Courtyard, Johari Bazaar, Carved Temple,
+# Circular Stone Well, Arched Fort Gate & Illuminated Hilltop Palace
+# + Custom Top-Right Circular Tactical Minimap, Top-Center Compass,
+#   Top-Left Portrait/HP/Stamina HUD & Bottom-Left 4-Slot Hotbar!
+# ==============================================================
+
+const WALK_SPEED: float = 4.2
+const SPRINT_SPEED: float = 6.8
+const GRAVITY: float = 14.0
+
+# --- PLAYER & CAMERA ---
+var player_body: CharacterBody3D
+var cam_pivot: Node3D
+var cam: Camera3D
+var flashlight: SpotLight3D
+var flashlight_on: bool = true
+var player_yaw: float = 0.0
+var cam_pitch: float = 0.04
+var is_dragging_look: bool = false
+var drag_touch_id: int = -1
+var anim_time: float = 0.0
+var footstep_timer: float = 0.0
+var hp: float = 100.0
+var stamina: float = 100.0
+
+# --- PROGRESSION & INTERACTABLES ---
+var has_medkit: bool = false
+var has_potion: bool = false
+var has_fort_key: bool = false
+var gate_unlocked: bool = false
+var stage_complete: bool = false
+var active_slot: int = 1
+var current_objective: String = "Find the Fort Key near the Stone Well & unlock the Main Gate."
+var objective_target: Vector3 = Vector3(5.4, 0.0, 12.5) # Starts pointing toward the Well/Key!
+
+var interactables: Array[Dictionary] = []
+var friends_data: Array[Dictionary] = []
+var flickering_lights: Array[Dictionary] = []
+var gate_l_pivot: Node3D
+var gate_r_pivot: Node3D
+var gate_blocker: StaticBody3D
+var pickup_key_node: Node3D
+var pickup_med_node: Node3D
+var pickup_pot_node: Node3D
+var bell_pivot: Node3D
+
+# --- AUDIO ---
+var audio_ambience: AudioStreamPlayer
+var audio_footstep: AudioStreamPlayer
+var audio_click: AudioStreamPlayer
+var audio_boom: AudioStreamPlayer
+var audio_door: AudioStreamPlayer
+var audio_voice: AudioStreamPlayer
+var voice_streams: Dictionary = {}
+
+# --- UI ---
+var ui_layer: CanvasLayer
+var hp_fill: ColorRect
+var stam_fill: ColorRect
+var compass_ctrl: Control
+var minimap_ctrl: Control
+var quest_title_lbl: Label
+var quest_desc_lbl: Label
+var interact_prompt: PanelContainer
+var interact_lbl: Label
+var toast_panel: PanelContainer
+var toast_lbl: Label
+var toast_timer: float = 0.0
+var subtitle_panel: PanelContainer
+var avatar_rect: TextureRect
+var speaker_lbl: Label
+var dialogue_lbl: Label
+var end_card: PanelContainer
+var hotbar_slots: Array[PanelContainer] = []
+var hotbar_icons: Array[TextureRect] = []
+
+var tex_avatar_player: Texture2D
+var tex_avatar_sahil: Texture2D
+var tex_avatar_aashu: Texture2D
+var tex_avatar_daksh: Texture2D
+var tex_avatar_shivam: Texture2D
+var tex_sahil_shirt: Texture2D
+
+# ==============================================================
+# CUSTOM COMPASS & TOP-RIGHT CIRCULAR MINIMAP WIDGETS
+# ==============================================================
+class BhangarhCompass extends Control:
+	var yaw_rad: float = 0.0
+	var player_pos: Vector3 = Vector3.ZERO
+	var target_pos: Vector3 = Vector3.ZERO
+
+	func _draw() -> void:
+		var w = size.x
+		var h = size.y
+		draw_rect(Rect2(0, 0, w, h), Color(0.04, 0.03, 0.04, 0.72), true)
+		draw_line(Vector2(0, h - 1), Vector2(w, h - 1), Color(0.72, 0.56, 0.28, 0.65), 1.5)
+		draw_line(Vector2(0, 1), Vector2(w, 1), Color(0.72, 0.56, 0.28, 0.35), 1.0)
+
+		var px_per_rad = w / (PI * 0.95)
+		var cardinals = [
+			["N", 0.0],
+			["NW", PI * 0.25],
+			["W", PI * 0.5],
+			["SW", PI * 0.75],
+			["S", PI],
+			["SE", -PI * 0.75],
+			["E", -PI * 0.5],
+			["NE", -PI * 0.25]
+		]
+		var fnt = ThemeDB.fallback_font
+		for c in cardinals:
+			var diff = wrapf(c[1] - yaw_rad, -PI, PI)
+			var sx = w * 0.5 - diff * px_per_rad
+			if sx > 14.0 and sx < w - 14.0:
+				draw_line(Vector2(sx, 2), Vector2(sx, 8), Color(0.88, 0.76, 0.52, 0.8), 1.5)
+				var is_main = c[0].length() == 1
+				var col = Color(1.0, 0.84, 0.42) if c[0] == "N" else (Color(0.92, 0.86, 0.76) if is_main else Color(0.65, 0.62, 0.58, 0.75))
+				if fnt:
+					draw_string(fnt, Vector2(sx - 6.0 * c[0].length() * 0.5, 22), c[0], HORIZONTAL_ALIGNMENT_CENTER, -1, 13 if is_main else 10, col)
+
+		# Objective Gold Diamond bearing marker
+		var dvec = target_pos - player_pos
+		var t_ang = atan2(-dvec.x, -dvec.z)
+		var t_diff = clampf(wrapf(t_ang - yaw_rad, -PI, PI), -PI * 0.46, PI * 0.46)
+		var ox = w * 0.5 - t_diff * px_per_rad
+		var pts = PackedVector2Array([Vector2(ox, 11), Vector2(ox + 6, 17), Vector2(ox, 23), Vector2(ox - 6, 17)])
+		draw_colored_polygon(pts, Color(1.0, 0.78, 0.22, 0.96))
+		# Center notch
+		draw_line(Vector2(w * 0.5, 0), Vector2(w * 0.5, 6), Color(1.0, 0.95, 0.82), 2.0)
+
+class BhangarhMinimap extends Control:
+	var player_pos: Vector3 = Vector3.ZERO
+	var player_yaw: float = 0.0
+	var target_pos: Vector3 = Vector3.ZERO
+	var friends: Array[Vector3] = []
+	var gate_open: bool = false
+
+	func _world_to_map(wx: float, wz: float, center: Vector2, map_scale: float) -> Vector2:
+		return center + Vector2((wx - player_pos.x) * map_scale, (wz - player_pos.z) * map_scale)
+
+	func _draw() -> void:
+		var r = minf(size.x, size.y) * 0.5 - 4.0
+		var c = size * 0.5
+		var map_scale = 2.15
+
+		# Circular Obsidian Stone Backing
+		draw_circle(c, r, Color(0.055, 0.045, 0.05, 0.92))
+		draw_arc(c, r * 0.66, 0.0, TAU, 48, Color(0.32, 0.25, 0.16, 0.35), 1.0)
+		draw_arc(c, r * 0.33, 0.0, TAU, 40, Color(0.32, 0.25, 0.16, 0.28), 1.0)
+
+		# Map Architectural Footprints (clipped nicely to inner circle)
+		var shapes = [
+			# Courtyard main flagstone street
+			{"r": Rect2(-4.2, -46.0, 8.4, 78.0), "col": Color(0.24, 0.21, 0.18, 0.88)},
+			# Left Temple Mandap + Shikhara
+			{"r": Rect2(-14.5, -6.5, 8.2, 9.0), "col": Color(0.58, 0.44, 0.28, 0.92)},
+			# Left Foreground Portico
+			{"r": Rect2(-8.2, 16.5, 4.5, 5.2), "col": Color(0.46, 0.35, 0.24, 0.90)},
+			# Left Bazaar Havelis
+			{"r": Rect2(-15.5, -34.0, 6.2, 24.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
+			# Right Two-Story Ruined Havelis
+			{"r": Rect2(8.5, -34.0, 7.2, 54.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
+			# Left Market Stall
+			{"r": Rect2(-6.8, 5.2, 3.6, 5.0), "col": Color(0.48, 0.36, 0.22, 0.85)},
+			# Right Bazaar Stall
+			{"r": Rect2(4.2, 0.5, 3.4, 4.5), "col": Color(0.48, 0.36, 0.22, 0.85)},
+			# Fort Gate Flanking Towers
+			{"r": Rect2(-11.0, -43.0, 6.8, 6.0), "col": Color(0.52, 0.42, 0.30, 0.95)},
+			{"r": Rect2(4.2, -43.0, 6.8, 6.0), "col": Color(0.52, 0.42, 0.30, 0.95)},
+			# Inner Fort Stairs & Upper Palace Platform
+			{"r": Rect2(-16.0, -72.0, 32.0, 26.0), "col": Color(0.32, 0.26, 0.22, 0.72)}
+		]
+		for sh in shapes:
+			var rc: Rect2 = sh["r"]
+			var p0 = _world_to_map(rc.position.x, rc.position.y, c, map_scale)
+			var sz = rc.size * map_scale
+			var center_pt = p0 + sz * 0.5
+			if center_pt.distance_to(c) < r + 24.0:
+				var clamped_rect = Rect2(p0, sz)
+				if center_pt.distance_to(c) <= r - 6.0:
+					draw_rect(clamped_rect, sh["col"], true)
+
+		# Gate crossbar (Red if locked, soft green/gold if open)
+		var g0 = _world_to_map(-4.0, -40.0, c, map_scale)
+		var g1 = _world_to_map(4.0, -40.0, c, map_scale)
+		if g0.distance_to(c) < r - 4.0 and g1.distance_to(c) < r - 4.0:
+			draw_line(g0, g1, Color(0.28, 0.92, 0.45) if gate_open else Color(0.95, 0.24, 0.16), 3.0)
+
+		# Circular Stone Well (Kuan)
+		var well_p = _world_to_map(5.4, 12.5, c, map_scale)
+		if well_p.distance_to(c) < r - 6.0:
+			draw_circle(well_p, 4.2, Color(0.18, 0.24, 0.30))
+			draw_arc(well_p, 4.5, 0.0, TAU, 16, Color(0.75, 0.62, 0.42), 1.8)
+
+		# Friends dots (Cyan/Emerald)
+		for fp in friends:
+			var mp = _world_to_map(fp.x, fp.z, c, map_scale)
+			if mp.distance_to(c) < r - 6.0:
+				draw_circle(mp, 3.2, Color(0.25, 0.88, 0.78))
+
+		# Objective Gold Diamond (clamped to rim if far!)
+		var tp = _world_to_map(target_pos.x, target_pos.z, c, map_scale)
+		var d_t = tp - c
+		if d_t.length() > r - 8.0:
+			tp = c + d_t.normalized() * (r - 8.0)
+		var diamond = PackedVector2Array([
+			tp + Vector2(0, -6), tp + Vector2(6, 0), tp + Vector2(0, 6), tp + Vector2(-6, 0)
+		])
+		draw_colored_polygon(diamond, Color(1.0, 0.78, 0.20))
+
+		# Player Directional Triangle at Center
+		var fwd2d = Vector2(-sin(player_yaw), -cos(player_yaw))
+		var rgt2d = Vector2(fwd2d.y, -fwd2d.x)
+		var p_tri = PackedVector2Array([
+			c + fwd2d * 8.0,
+			c - fwd2d * 5.0 + rgt2d * 5.0,
+			c - fwd2d * 2.5,
+			c - fwd2d * 5.0 - rgt2d * 5.0
+		])
+		draw_colored_polygon(p_tri, Color(0.98, 0.96, 0.90))
+
+		# Mask outer spillover cleanly + Bronze-Gold Bezel Ring
+		draw_arc(c, r + 5.0, 0.0, TAU, 64, Color(0.03, 0.025, 0.03, 0.98), 11.0)
+		draw_arc(c, r, 0.0, TAU, 64, Color(0.76, 0.58, 0.28, 0.95), 2.5)
+		draw_arc(c, r - 3.0, 0.0, TAU, 64, Color(0.24, 0.16, 0.08, 0.8), 1.5)
+
+		var fnt = ThemeDB.fallback_font
+		if fnt:
+			draw_circle(Vector2(c.x, c.y - r + 1.0), 8.0, Color(0.10, 0.06, 0.05))
+			draw_string(fnt, Vector2(c.x - 4.0, c.y - r + 5.0), "N", HORIZONTAL_ALIGNMENT_CENTER, -1, 11, Color(1.0, 0.84, 0.36))
+
+func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if CheckpointManager:
+		CheckpointManager.hide_money()
+		CheckpointManager.set_control_mode("adventure")
+		CheckpointManager.set_controls_suppressed(false)
+
+	tex_avatar_player = load("res://textures/avatar_player.png")
+	tex_avatar_sahil = load("res://textures/avatar_sahil.png")
+	tex_avatar_aashu = load("res://textures/avatar_aashutosh.png")
+	tex_sahil_shirt = load("res://textures/tex_sahil_shirt.png")
+	tex_avatar_daksh = _make_friend_avatar_tex(Color(0.12, 0.78, 0.62), Color(0.12, 0.42, 0.36), false)
+	tex_avatar_shivam = _make_friend_avatar_tex(Color(1.0, 0.62, 0.22), Color(0.54, 0.14, 0.18), true)
+
+	_setup_moonlit_atmosphere()
+	_setup_audio()
+	_build_bhangarh_fort_world()
+	_build_player_rig()
+	_build_friends_in_courtyard()
+	_build_ui()
+
+	_play_intro_sequence()
+
+# ==============================================================
+# 1. MOONLIT ARAVALLI ATMOSPHERE & AUDIO
+# ==============================================================
+func _setup_moonlit_atmosphere() -> void:
+	var world_env = WorldEnvironment.new()
+	var env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.045, 0.070, 0.138)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.24, 0.31, 0.48)
+	env.ambient_light_energy = 0.78
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.11, 0.16, 0.28)
+	env.fog_density = 0.012
+	env.glow_enabled = true
+	env.glow_intensity = 0.85
+	env.glow_bloom = 0.22
+	world_env.environment = env
+	add_child(world_env)
+
+	var moon_dir = DirectionalLight3D.new()
+	moon_dir.light_color = Color(0.66, 0.78, 1.0)
+	moon_dir.light_energy = 0.72
+	moon_dir.shadow_enabled = true
+	moon_dir.rotation_degrees = Vector3(-34.0, 28.0, 0.0)
+	add_child(moon_dir)
+
+	# Full Glowing Silver Moon in Upper-Left Midnight Sky (matching screenshots!)
+	var moon = CSGSphere3D.new()
+	moon.radius = 6.2
+	moon.position = Vector3(-34.0, 44.0, -118.0)
+	moon.material = _create_mat(Color(0.92, 0.96, 1.0), 0.1, 0.0, Color(0.82, 0.90, 1.0), 4.2)
+	add_child(moon)
+
+	var moon_halo = CSGSphere3D.new()
+	moon_halo.radius = 10.5
+	moon_halo.position = Vector3(-34.0, 44.0, -120.0)
+	moon_halo.material = _create_mat(Color(0.55, 0.70, 1.0), 0.5, 0.0, Color(0.45, 0.62, 0.95), 0.8, 0.16)
+	add_child(moon_halo)
+
+func _load_audio_safe(path: String) -> AudioStream:
+	if ResourceLoader.exists(path):
+		return load(path)
+	return null
+
+func _setup_audio() -> void:
+	var a_root = Node.new()
+	a_root.name = "BhangarhAudio"
+	add_child(a_root)
+
+	audio_ambience = AudioStreamPlayer.new()
+	audio_ambience.stream = _load_audio_safe("res://audio/bhangarh_ambience.wav")
+	audio_ambience.volume_db = -10.0
+	a_root.add_child(audio_ambience)
+	if audio_ambience.stream: audio_ambience.play()
+
+	audio_footstep = AudioStreamPlayer.new()
+	audio_footstep.stream = _load_audio_safe("res://audio/stone_footsteps.wav")
+	audio_footstep.volume_db = -9.0
+	a_root.add_child(audio_footstep)
+
+	audio_click = AudioStreamPlayer.new()
+	audio_click.stream = _load_audio_safe("res://audio/fir_stamp.wav")
+	audio_click.volume_db = -7.0
+	a_root.add_child(audio_click)
+
+	audio_boom = AudioStreamPlayer.new()
+	audio_boom.stream = _load_audio_safe("res://audio/chapter_boom.wav")
+	audio_boom.volume_db = -3.0
+	a_root.add_child(audio_boom)
+
+	audio_door = AudioStreamPlayer.new()
+	audio_door.stream = _load_audio_safe("res://audio/station_door.wav")
+	audio_door.volume_db = -2.0
+	a_root.add_child(audio_door)
+
+	audio_voice = AudioStreamPlayer.new()
+	audio_voice.volume_db = 4.5
+	a_root.add_child(audio_voice)
+
+	for k in ["bf_arrive_sahil", "bf_temple_aashu", "bf_gate_daksh"]:
+		voice_streams[k] = _load_audio_safe("res://audio/%s.mp3" % k)
+
+func _play_voice(key: String) -> void:
+	if not audio_voice: return
+	audio_voice.stop()
+	var st = voice_streams.get(key, null)
+	if st:
+		audio_voice.stream = st
+		audio_voice.play()
+
+# ==============================================================
+# 2. PROCEDURAL STONE, PUDDLE, BANNER & PBR MATERIALS
+# ==============================================================
+func _create_mat(col: Color, rough: float = 0.78, metal: float = 0.0, emit: Color = Color.BLACK, emit_e: float = 0.0, alpha: float = 1.0) -> StandardMaterial3D:
+	var m = StandardMaterial3D.new()
+	m.albedo_color = Color(col.r, col.g, col.b, alpha)
+	m.roughness = rough
+	m.metallic = metal
+	if alpha < 0.99:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if emit_e > 0.0:
+		m.emission_enabled = true
+		m.emission = emit
+		m.emission_energy_multiplier = emit_e
+	return m
+
+func _create_stone_pbr(col: Color, bump: float = 0.25, freq: float = 2.4, rough: float = 0.88, use_tex_path: String = "") -> StandardMaterial3D:
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = rough
+	if use_tex_path != "" and ResourceLoader.exists(use_tex_path):
+		mat.albedo_texture = load(use_tex_path)
+		mat.uv1_scale = Vector3(2.2, 2.2, 2.2)
+	var noise = FastNoiseLite.new()
+	noise.frequency = freq * 0.055
+	noise.fractal_octaves = 3
+	var n_tex = NoiseTexture2D.new()
+	n_tex.width = 128; n_tex.height = 128
+	n_tex.noise = noise
+	n_tex.as_normal_map = true
+	n_tex.bump_strength = bump * 16.0
+	mat.normal_enabled = true
+	mat.normal_texture = n_tex
+	return mat
+
+func _make_trishul_banner_tex() -> ImageTexture:
+	var w = 128; var h = 256
+	var img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 4041
+	for y in range(h):
+		for x in range(w):
+			var tattered = y > 215 and absf(sin(float(x) * 0.16)) * 38.0 + 215.0 < float(y)
+			if tattered:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var shade = rng.randf_range(-0.04, 0.03)
+			var col = Color(0.38 + shade, 0.05, 0.05, 1.0)
+			# Gold Trishul emblem in center
+			var cx = 64
+			var in_shaft = absf(float(x - cx)) <= 3.0 and y >= 45 and y <= 170
+			var in_curve = y >= 48 and y <= 98 and absf(absf(float(x - cx)) - 22.0) <= 3.5 and y >= 74 - int(absf(float(x - cx)) * 0.8)
+			var in_tip = absf(float(x - cx)) <= 6.0 and y >= 28 and y <= 48 and absf(float(x - cx)) <= float(y - 26) * 0.35
+			if in_shaft or in_curve or in_tip:
+				col = Color(0.84, 0.62, 0.24, 1.0)
+			img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+func _add_collider_box(parent: Node3D, sz: Vector3, pos: Vector3) -> StaticBody3D:
+	var sb = StaticBody3D.new()
+	sb.position = pos
+	var cs = CollisionShape3D.new()
+	var sh = BoxShape3D.new()
+	sh.size = sz
+	cs.shape = sh
+	sb.add_child(cs)
+	parent.add_child(sb)
+	return sb
+
+func _add_warm_fire_light(parent: Node3D, pos: Vector3, col: Color, energy: float, rng_m: float, phase_off: float) -> void:
+	var l = OmniLight3D.new()
+	l.light_color = col
+	l.light_energy = energy
+	l.omni_range = rng_m
+	l.position = pos
+	parent.add_child(l)
+	flickering_lights.append({"light": l, "base": energy, "phase": phase_off})
+
+# ==============================================================
+# 3. BUILD COMPLETE BHANGARH COURTYARD, TEMPLE, WELL, GATE & PALACE
+# ==============================================================
+func _build_bhangarh_fort_world() -> void:
+	var w_root = Node3D.new()
+	w_root.name = "BhangarhFortWorld"
+	add_child(w_root)
+
+	var mat_stone = _create_stone_pbr(Color(0.36, 0.31, 0.26), 0.28, 2.2, 0.90, "res://textures/ancient_stone.png")
+	var mat_wall = _create_stone_pbr(Color(0.28, 0.24, 0.21), 0.26, 2.5, 0.92, "res://textures/stone_wall.png")
+	var mat_dark_stone = _create_stone_pbr(Color(0.20, 0.18, 0.17), 0.24, 3.0, 0.92)
+	var mat_flagstone = _create_stone_pbr(Color(0.23, 0.21, 0.20), 0.20, 3.4, 0.78)
+	var mat_dirt = _create_stone_pbr(Color(0.14, 0.12, 0.10), 0.22, 2.8, 0.96)
+	var mat_wood = _create_stone_pbr(Color(0.24, 0.15, 0.09), 0.20, 3.2, 0.88)
+	var mat_canvas = _create_mat(Color(0.34, 0.25, 0.18), 0.94)
+	var mat_brass = _create_mat(Color(0.84, 0.64, 0.24), 0.32, 0.85)
+	var mat_iron = _create_mat(Color(0.12, 0.12, 0.14), 0.55, 0.78)
+	var mat_flame = _create_mat(Color(1.0, 0.58, 0.18), 0.1, 0.0, Color(1.0, 0.48, 0.12), 5.2)
+	var mat_puddle = _create_mat(Color(0.08, 0.10, 0.14), 0.03, 0.88)
+	var mat_mist = _create_mat(Color(0.45, 0.54, 0.72), 0.9, 0.0, Color(0.22, 0.30, 0.48), 0.35, 0.22)
+	var mat_moss = _create_mat(Color(0.09, 0.16, 0.08), 0.94)
+
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 1998
+
+	# --- GROUND & FLAGSTONE BAZAAR PATH ---
+	var ground = CSGBox3D.new()
+	ground.size = Vector3(130.0, 0.4, 150.0)
+	ground.position = Vector3(0.0, -0.2, -30.0)
+	ground.material = mat_dirt
+	w_root.add_child(ground)
+	_add_collider_box(w_root, Vector3(130.0, 1.0, 150.0), Vector3(0.0, -0.5, -30.0))
+
+	# Uneven flagstone slabs down the main bazaar avenue
+	for zi in range(28):
+		for xi in range(-2, 3):
+			var slab = CSGBox3D.new()
+			var sw = rng.randf_range(1.45, 1.85)
+			var sd = rng.randf_range(2.15, 2.75)
+			slab.size = Vector3(sw, 0.08, sd)
+			slab.position = Vector3(float(xi) * 1.75 + rng.randf_range(-0.1, 0.1), rng.randf_range(0.005, 0.028), 27.0 - float(zi) * 2.55)
+			slab.rotation_degrees = Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-3.0, 3.0), rng.randf_range(-1.2, 1.2))
+			slab.material = mat_flagstone
+			w_root.add_child(slab)
+
+	# Damp moonlit puddle reflecting torches!
+	var puddle = CSGCylinder3D.new()
+	puddle.radius = 1.95; puddle.height = 0.015
+	puddle.scale = Vector3(1.15, 1.0, 1.45)
+	puddle.position = Vector3(0.9, 0.022, 4.2)
+	puddle.material = mat_puddle
+	w_root.add_child(puddle)
+
+	# Boundary stone walls around southern entry so player stays inside Courtyard
+	_add_collider_box(w_root, Vector3(44.0, 4.0, 1.5), Vector3(0.0, 2.0, 32.5))
+	_add_collider_box(w_root, Vector3(1.5, 6.0, 90.0), Vector3(-18.0, 3.0, -10.0))
+	_add_collider_box(w_root, Vector3(1.5, 6.0, 90.0), Vector3(18.0, 3.0, -10.0))
+
+	# Foreground low ruined brick walls + earthen pots (matching bottom foreground)
+	for side in [-1.0, 1.0]:
+		var rw = CSGBox3D.new()
+		rw.size = Vector3(4.2, 1.05, 0.8)
+		rw.position = Vector3(side * 4.8, 0.52, 23.0)
+		rw.material = mat_wall
+		w_root.add_child(rw)
+		_add_collider_box(w_root, Vector3(4.2, 2.0, 0.8), Vector3(side * 4.8, 1.0, 23.0))
+
+	# --- LEFT FOREGROUND PILLARED PORTICO + HANGING LANTERN + TRISHUL BANNER ---
+	var fg_port = Node3D.new()
+	fg_port.position = Vector3(-5.8, 0.0, 19.2)
+	w_root.add_child(fg_port)
+
+	var fp_base = CSGBox3D.new()
+	fp_base.size = Vector3(3.6, 0.45, 4.6)
+	fp_base.position = Vector3(0.0, 0.22, 0.0)
+	fp_base.material = mat_stone
+	fg_port.add_child(fp_base)
+	_add_collider_box(fg_port, Vector3(3.6, 4.0, 4.6), Vector3(0.0, 2.0, 0.0))
+
+	for pz in [-1.6, 1.6]:
+		var pil = CSGCylinder3D.new()
+		pil.radius = 0.26; pil.height = 3.1
+		pil.position = Vector3(1.3, 1.95, pz)
+		pil.material = mat_stone
+		fg_port.add_child(pil)
+		var cap = CSGBox3D.new()
+		cap.size = Vector3(0.76, 0.28, 0.76)
+		cap.position = Vector3(1.3, 3.45, pz)
+		cap.material = mat_stone
+		fg_port.add_child(cap)
+
+	var fp_roof = CSGBox3D.new()
+	fp_roof.size = Vector3(4.2, 0.45, 5.2)
+	fp_roof.position = Vector3(0.2, 3.78, 0.0)
+	fp_roof.material = mat_stone
+	fg_port.add_child(fp_roof)
+
+	# Hanging warm lantern
+	var l_chain = CSGCylinder3D.new()
+	l_chain.radius = 0.02; l_chain.height = 0.75
+	l_chain.position = Vector3(1.5, 3.20, 0.5)
+	l_chain.material = mat_iron
+	fg_port.add_child(l_chain)
+	var lan_glow = CSGSphere3D.new()
+	lan_glow.radius = 0.16
+	lan_glow.position = Vector3(1.5, 2.75, 0.5)
+	lan_glow.material = mat_flame
+	fg_port.add_child(lan_glow)
+	_add_warm_fire_light(fg_port, Vector3(1.7, 2.7, 0.5), Color(1.0, 0.62, 0.20), 6.0, 14.0, 0.4)
+
+	# Hanging crimson Trishul Banner
+	var mat_ban = StandardMaterial3D.new()
+	mat_ban.albedo_texture = _make_trishul_banner_tex()
+	mat_ban.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+	mat_ban.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var ban_mesh = MeshInstance3D.new()
+	var pq = QuadMesh.new(); pq.size = Vector2(1.05, 2.15)
+	ban_mesh.mesh = pq
+	ban_mesh.position = Vector3(1.72, 2.35, -0.65)
+	ban_mesh.rotation_degrees = Vector3(0.0, 32.0, 0.0)
+	ban_mesh.material_override = mat_ban
+	fg_port.add_child(ban_mesh)
+
+	# --- LEFT CARVED HINDU TEMPLE (MANDAP + SHIKHARA SPIRE + BELL) ---
+	var temple = Node3D.new()
+	temple.position = Vector3(-10.5, 0.0, -2.0)
+	w_root.add_child(temple)
+
+	var t_plinth = CSGBox3D.new()
+	t_plinth.size = Vector3(7.6, 1.25, 8.4)
+	t_plinth.position = Vector3(0.0, 0.62, 0.0)
+	t_plinth.material = mat_stone
+	temple.add_child(t_plinth)
+	_add_collider_box(temple, Vector3(7.4, 6.0, 8.2), Vector3(0.0, 3.0, 0.0))
+
+	# Front carved stone staircase facing East (+X toward courtyard)
+	for si in range(5):
+		var st = CSGBox3D.new()
+		st.size = Vector3(0.55, 0.25, 3.4)
+		st.position = Vector3(4.0 + float(4 - si) * 0.42, 0.12 + float(si) * 0.25, 0.0)
+		st.material = mat_stone
+		temple.add_child(st)
+
+	# 8 Mandap Pillars + Roof
+	for px in [-2.6, 0.0, 2.8]:
+		for pz in [-3.1, 3.1]:
+			var tp = CSGCylinder3D.new()
+			tp.radius = 0.24; tp.height = 3.2
+			tp.position = Vector3(px, 2.85, pz)
+			tp.material = mat_stone
+			temple.add_child(tp)
+	for pz in [-1.2, 1.2]:
+		var tp_f = CSGCylinder3D.new()
+		tp_f.radius = 0.22; tp_f.height = 3.2
+		tp_f.position = Vector3(2.8, 2.85, pz)
+		tp_f.material = mat_stone
+		temple.add_child(tp_f)
+
+	var t_eave = CSGBox3D.new()
+	t_eave.size = Vector3(7.8, 0.45, 8.2)
+	t_eave.position = Vector3(0.0, 4.55, 0.0)
+	t_eave.material = mat_stone
+	temple.add_child(t_eave)
+
+	# Stepped Carved Shikhara Spire + Golden Kalash!
+	for sh_i in range(7):
+		var f = float(sh_i) / 7.0
+		var tier = CSGBox3D.new()
+		var tw = lerpf(5.2, 1.4, f)
+		tier.size = Vector3(tw, 0.72, tw)
+		tier.position = Vector3(-0.8, 5.1 + float(sh_i) * 0.68, 0.0)
+		tier.material = mat_stone if sh_i % 2 == 0 else mat_wall
+		temple.add_child(tier)
+
+	var kalash = CSGSphere3D.new()
+	kalash.radius = 0.45
+	kalash.position = Vector3(-0.8, 10.1, 0.0)
+	kalash.material = mat_brass
+	temple.add_child(kalash)
+
+	# Hanging Temple Brass Bell (Interactive!)
+	bell_pivot = Node3D.new()
+	bell_pivot.position = Vector3(2.4, 4.2, 0.0)
+	temple.add_child(bell_pivot)
+	var b_rope = CSGCylinder3D.new()
+	b_rope.radius = 0.025; b_rope.height = 0.8
+	b_rope.position = Vector3(0.0, -0.4, 0.0)
+	b_rope.material = mat_iron
+	bell_pivot.add_child(b_rope)
+	var bell_cone = CSGCylinder3D.new()
+	bell_cone.radius = 0.24; bell_cone.height = 0.38; bell_cone.cone = true
+	bell_cone.position = Vector3(0.0, -0.9, 0.0)
+	bell_cone.material = mat_brass
+	bell_pivot.add_child(bell_cone)
+
+	_add_warm_fire_light(temple, Vector3(1.2, 2.4, 0.0), Color(1.0, 0.56, 0.16), 7.5, 16.0, 1.2)
+
+	# --- RIGHT CIRCULAR STONE WELL (KUAN) + HANGING PULLEY ---
+	var well = Node3D.new()
+	well.position = Vector3(5.4, 0.0, 12.5)
+	w_root.add_child(well)
+
+	var w_ring = CSGCylinder3D.new()
+	w_ring.radius = 1.65; w_ring.height = 1.05
+	w_ring.position = Vector3(0.0, 0.52, 0.0)
+	w_ring.material = mat_stone
+	well.add_child(w_ring)
+	var w_hole = CSGCylinder3D.new()
+	w_hole.radius = 1.22; w_hole.height = 0.90
+	w_hole.position = Vector3(0.0, 0.62, 0.0)
+	w_hole.material = _create_mat(Color(0.02, 0.02, 0.03), 0.95)
+	well.add_child(w_hole)
+	_add_collider_box(well, Vector3(3.4, 2.0, 3.4), Vector3(0.0, 1.0, 0.0))
+
+	for wx in [-1.55, 1.55]:
+		var wp = CSGBox3D.new()
+		wp.size = Vector3(0.18, 2.8, 0.18)
+		wp.position = Vector3(wx, 1.4, 0.0)
+		wp.material = mat_wood
+		well.add_child(wp)
+	var w_beam = CSGBox3D.new()
+	w_beam.size = Vector3(3.6, 0.18, 0.22)
+	w_beam.position = Vector3(0.0, 2.72, 0.0)
+	w_beam.material = mat_wood
+	well.add_child(w_beam)
+	var w_bucket = CSGCylinder3D.new()
+	w_bucket.radius = 0.22; w_bucket.height = 0.32
+	w_bucket.position = Vector3(0.0, 1.75, 0.0)
+	w_bucket.material = mat_iron
+	well.add_child(w_bucket)
+
+	# Fire Brazier near Well casting flickering orange glow on Well & Fort Key!
+	var br_well = CSGCylinder3D.new()
+	br_well.radius = 0.36; br_well.height = 1.15
+	br_well.position = Vector3(2.3, 0.58, -1.8)
+	br_well.material = mat_iron
+	well.add_child(br_well)
+	var br_fire = CSGSphere3D.new()
+	br_fire.radius = 0.28
+	br_fire.position = Vector3(2.3, 1.25, -1.8)
+	br_fire.material = mat_flame
+	well.add_child(br_fire)
+	_add_warm_fire_light(well, Vector3(2.3, 1.55, -1.8), Color(1.0, 0.52, 0.14), 7.0, 15.0, 2.3)
+
+	# --- TWO-STORY RUINED BAZAAR HAVELIS (LEFT & RIGHT) ---
+	var haveli_specs = [
+		[-12.2, -16.0, 0.0],
+		[-12.2, -28.0, 0.0],
+		[11.8, 15.0, PI],
+		[11.8, 2.0, PI],
+		[11.8, -12.0, PI],
+		[11.8, -26.0, PI]
+	]
+	for hs in haveli_specs:
+		var hav = Node3D.new()
+		hav.position = Vector3(hs[0], 0.0, hs[1])
+		hav.rotation.y = hs[2]
+		w_root.add_child(hav)
+		_add_collider_box(hav, Vector3(6.8, 6.0, 10.6), Vector3(-1.2, 3.0, 0.0))
+
+		# Two-story front sandstone facade with open ground arches & ruined upper parapet
+		for pz in [-4.5, -1.5, 1.5, 4.5]:
+			var h_pil = CSGBox3D.new()
+			h_pil.size = Vector3(0.75, 3.8, 0.9)
+			h_pil.position = Vector3(2.0, 1.9, pz)
+			h_pil.material = mat_wall
+			hav.add_child(h_pil)
+
+		var mid_ledge = CSGBox3D.new()
+		mid_ledge.size = Vector3(6.6, 0.45, 10.6)
+		mid_ledge.position = Vector3(-1.1, 3.9, 0.0)
+		mid_ledge.material = mat_stone
+		hav.add_child(mid_ledge)
+
+		var up_back = CSGBox3D.new()
+		up_back.size = Vector3(0.8, 3.2, 10.6)
+		up_back.position = Vector3(-4.0, 5.5, 0.0)
+		up_back.material = mat_wall
+		hav.add_child(up_back)
+
+		for uz in [-4.2, -1.2, 2.2, 4.4]:
+			var up_col = CSGBox3D.new()
+			up_col.size = Vector3(0.65, rng.randf_range(2.2, 3.1), 0.85)
+			up_col.position = Vector3(1.9, 5.1, uz)
+			up_col.material = mat_wall
+			hav.add_child(up_col)
+
+		# Broken exposed timber roof rafters silhouetted against night sky
+		for ri in range(4):
+			var raft = CSGBox3D.new()
+			raft.size = Vector3(5.6, 0.16, 0.18)
+			raft.position = Vector3(-1.0, 6.7, -3.5 + float(ri) * 2.3)
+			raft.rotation_degrees = Vector3(0.0, rng.randf_range(-6.0, 6.0), rng.randf_range(-8.0, 5.0))
+			raft.material = mat_wood
+			hav.add_child(raft)
+
+		# Warm flickering interior brazier/lantern in select shops
+		if rng.randf() < 0.72:
+			_add_warm_fire_light(hav, Vector3(0.8, 2.2, rng.randf_range(-2.0, 2.0)), Color(1.0, 0.54, 0.16), 4.8, 12.0, rng.randf_range(0.0, 5.0))
+
+	# --- BAZAAR MARKET STALLS, CLAY POTS & SPOKED WOODEN CART ---
+	var stall_positions = [Vector3(-5.0, 0.0, 7.6), Vector3(5.6, 0.0, 2.6)]
+	for sp in stall_positions:
+		var st_n = Node3D.new()
+		st_n.position = sp
+		w_root.add_child(st_n)
+		_add_collider_box(st_n, Vector3(3.2, 2.5, 4.2), Vector3(0.0, 1.2, 0.0))
+		for sx in [-1.3, 1.3]:
+			for sz in [-1.7, 1.7]:
+				var post = CSGCylinder3D.new()
+				post.radius = 0.07; post.height = 2.6
+				post.position = Vector3(sx, 1.3, sz)
+				post.material = mat_wood
+				st_n.add_child(post)
+		var canopy = CSGBox3D.new()
+		canopy.size = Vector3(3.4, 0.08, 4.3)
+		canopy.position = Vector3(0.0, 2.55, 0.0)
+		canopy.rotation_degrees = Vector3(4.0, 0.0, -5.0 if sp.x < 0 else 5.0)
+		canopy.material = mat_canvas
+		st_n.add_child(canopy)
+		var crate = CSGBox3D.new()
+		crate.size = Vector3(1.1, 0.85, 1.2)
+		crate.position = Vector3(0.0, 0.42, 0.5)
+		crate.material = mat_wood
+		st_n.add_child(crate)
+
+	# Old Wooden Spoked Handcart near left stall!
+	var cart = Node3D.new()
+	cart.position = Vector3(-3.6, 0.0, 3.8)
+	cart.rotation_degrees = Vector3(0.0, 24.0, 0.0)
+	w_root.add_child(cart)
+	var c_bed = CSGBox3D.new()
+	c_bed.size = Vector3(1.45, 0.14, 2.2)
+	c_bed.position = Vector3(0.0, 0.62, 0.0)
+	c_bed.material = mat_wood
+	cart.add_child(c_bed)
+	for wx in [-0.82, 0.82]:
+		var cw = CSGCylinder3D.new()
+		cw.radius = 0.52; cw.height = 0.10
+		cw.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		cw.position = Vector3(wx, 0.52, 0.0)
+		cw.material = mat_wood
+		cart.add_child(cw)
+
+	# Clay Earthen Matkas scattered beside stalls & wall
+	for mp in [Vector3(-4.0, 0.35, 16.5), Vector3(6.8, 0.35, 16.0), Vector3(4.2, 0.35, 0.8)]:
+		var pot = CSGSphere3D.new()
+		pot.radius = 0.38
+		pot.scale = Vector3(1.0, 1.2, 1.0)
+		pot.position = mp
+		pot.material = _create_stone_pbr(Color(0.38, 0.22, 0.14), 0.15, 2.0, 0.86)
+		w_root.add_child(pot)
+
+	# --- MAIN BHANGARH ARCHED FORT GATE (HANUMAN GATE AT Z = -40) ---
+	var gate_root = Node3D.new()
+	gate_root.position = Vector3(0.0, 0.0, -40.0)
+	w_root.add_child(gate_root)
+
+	# Left & Right Massive Bastion Watchtowers
+	for sx in [-1.0, 1.0]:
+		var tow = CSGBox3D.new()
+		tow.size = Vector3(6.8, 11.2, 5.8)
+		tow.position = Vector3(sx * 7.6, 5.6, 0.0)
+		tow.material = mat_stone
+		gate_root.add_child(tow)
+		_add_collider_box(gate_root, Vector3(6.8, 12.0, 5.8), Vector3(sx * 7.6, 6.0, 0.0))
+
+		# Battlement crenellations + rooftop Chhatri dome
+		for ci in range(-2, 3):
+			var mer = CSGBox3D.new()
+			mer.size = Vector3(1.0, 1.1, 0.7)
+			mer.position = Vector3(sx * 7.6 + float(ci) * 1.35, 11.7, 2.55)
+			mer.material = mat_stone
+			gate_root.add_child(mer)
+
+		var tor_stand = CSGCylinder3D.new()
+		tor_stand.radius = 0.28; tor_stand.height = 1.6
+		tor_stand.position = Vector3(sx * 4.5, 0.8, 3.2)
+		tor_stand.material = mat_iron
+		gate_root.add_child(tor_stand)
+		var t_flame = CSGSphere3D.new()
+		t_flame.radius = 0.34
+		t_flame.position = Vector3(sx * 4.5, 1.78, 3.2)
+		t_flame.material = mat_flame
+		gate_root.add_child(t_flame)
+		_add_warm_fire_light(gate_root, Vector3(sx * 4.5, 2.1, 3.5), Color(1.0, 0.56, 0.16), 8.5, 18.0, sx + 2.0)
+
+	# Upper Gateway Arch Lintel
+	var g_lintel = CSGBox3D.new()
+	g_lintel.size = Vector3(9.4, 3.8, 4.6)
+	g_lintel.position = Vector3(0.0, 8.6, 0.0)
+	g_lintel.material = mat_stone
+	gate_root.add_child(g_lintel)
+
+	# Swinging Heavy Timber Studded Gate Doors
+	gate_l_pivot = Node3D.new()
+	gate_l_pivot.position = Vector3(-4.1, 0.0, 0.4)
+	gate_root.add_child(gate_l_pivot)
+	var gl_door = CSGBox3D.new()
+	gl_door.size = Vector3(4.0, 6.4, 0.32)
+	gl_door.position = Vector3(2.0, 3.2, 0.0)
+	gl_door.material = mat_wood
+	gate_l_pivot.add_child(gl_door)
+
+	gate_r_pivot = Node3D.new()
+	gate_r_pivot.position = Vector3(4.1, 0.0, 0.4)
+	gate_root.add_child(gate_r_pivot)
+	var gr_door = CSGBox3D.new()
+	gr_door.size = Vector3(4.0, 6.4, 0.32)
+	gr_door.position = Vector3(-2.0, 3.2, 0.0)
+	gr_door.material = mat_wood
+	gate_r_pivot.add_child(gr_door)
+
+	gate_blocker = _add_collider_box(gate_root, Vector3(8.4, 6.5, 0.8), Vector3(0.0, 3.25, 0.4))
+
+	# Wide Ascending Grand Stone Stairway beyond Gate (leading toward Hilltop Palace!)
+	for st_i in range(18):
+		var step = CSGBox3D.new()
+		step.size = Vector3(11.0, 0.48, 1.55)
+		step.position = Vector3(0.0, 0.24 + float(st_i) * 0.46, -44.5 - float(st_i) * 1.45)
+		step.material = mat_stone
+		w_root.add_child(step)
+	_add_collider_box(w_root, Vector3(12.0, 8.0, 2.0), Vector3(0.0, 4.0, -56.0))
+
+	# --- TOWERING ILLUMINATED HILLTOP BHANGARH ROYAL PALACE (Z = -96) ---
+	var hill_bg = CSGBox3D.new()
+	hill_bg.size = Vector3(165.0, 28.0, 48.0)
+	hill_bg.position = Vector3(0.0, 9.5, -96.0)
+	hill_bg.material = mat_dark_stone
+	w_root.add_child(hill_bg)
+
+	# Drifting ghostly hillside valley mist planes
+	for mi in range(5):
+		var mist = MeshInstance3D.new()
+		var mq = QuadMesh.new(); mq.size = Vector2(36.0, 12.0)
+		mist.mesh = mq
+		mist.position = Vector3(-36.0 + float(mi) * 18.0, 12.5 + sin(float(mi)) * 2.0, -68.0 - float(mi % 2) * 8.0)
+		mist.material_override = mat_mist
+		w_root.add_child(mist)
+
+	var palace = Node3D.new()
+	palace.position = Vector3(0.0, 22.0, -96.0)
+	w_root.add_child(palace)
+
+	# Long Fortification Curtain Wall + Illuminated Arched Windows
+	var p_wall = CSGBox3D.new()
+	p_wall.size = Vector3(84.0, 10.5, 8.0)
+	p_wall.position = Vector3(0.0, 4.0, 0.0)
+	p_wall.material = mat_stone
+	palace.add_child(p_wall)
+
+	var p_upper = CSGBox3D.new()
+	p_upper.size = Vector3(52.0, 9.0, 7.5)
+	p_upper.position = Vector3(4.0, 11.5, -2.0)
+	p_upper.material = mat_stone
+	palace.add_child(p_upper)
+
+	var p_crown = CSGBox3D.new()
+	p_crown.size = Vector3(28.0, 6.5, 6.5)
+	p_crown.position = Vector3(6.0, 17.5, -3.5)
+	p_crown.material = mat_stone
+	palace.add_child(p_crown)
+
+	# Palace Bastion Towers & Chhatri Domes across the ridge!
+	for tx in [-39.0, -24.0, -8.0, 8.0, 24.0, 39.0]:
+		var pt = CSGCylinder3D.new()
+		pt.radius = 2.8; pt.height = 14.5
+		pt.position = Vector3(tx, 6.2, 2.5)
+		pt.material = mat_stone
+		palace.add_child(pt)
+		var dome = CSGSphere3D.new()
+		dome.radius = 2.4
+		dome.position = Vector3(tx, 14.2, 2.5)
+		dome.material = mat_stone
+		palace.add_child(dome)
+
+	# Glowing Warm Orange Palace Windows & Arches (exact warm hilltop glow!)
+	var mat_win_glow = _create_mat(Color(1.0, 0.68, 0.24), 0.1, 0.0, Color(1.0, 0.56, 0.14), 4.8)
+	for wx in range(-36, 40, 6):
+		var win1 = CSGBox3D.new()
+		win1.size = Vector3(1.6, 2.4, 0.3)
+		win1.position = Vector3(float(wx), 5.2, 4.1)
+		win1.material = mat_win_glow
+		palace.add_child(win1)
+	for wx in range(-18, 28, 6):
+		var win2 = CSGBox3D.new()
+		win2.size = Vector3(1.5, 2.2, 0.3)
+		win2.position = Vector3(float(wx) + 4.0, 12.2, 1.8)
+		win2.material = mat_win_glow
+		palace.add_child(win2)
+	var p_center_glow = OmniLight3D.new()
+	p_center_glow.light_color = Color(1.0, 0.58, 0.20)
+	p_center_glow.light_energy = 16.0
+	p_center_glow.omni_range = 65.0
+	p_center_glow.position = Vector3(2.0, 12.0, 10.0)
+	palace.add_child(p_center_glow)
+
+	# Dead gnarled trees flanking the courtyard skyline
+	for tp in [Vector3(-15.5, 0.0, 10.0), Vector3(-16.0, 0.0, -14.0), Vector3(15.5, 0.0, -16.0)]:
+		var dt = CSGCylinder3D.new()
+		dt.radius = 0.34; dt.height = 9.5
+		dt.position = Vector3(tp.x, 4.7, tp.z)
+		dt.material = mat_wood
+		w_root.add_child(dt)
+		for bi in [-1.0, 1.0]:
+			var br = CSGCylinder3D.new()
+			br.radius = 0.12; br.height = 4.2
+			br.position = Vector3(tp.x + bi * 1.1, 8.6, tp.z)
+			br.rotation_degrees = Vector3(0.0, 0.0, -bi * 38.0)
+			br.material = mat_wood
+			w_root.add_child(br)
+
+	# --- INTERACTIVE PICKUPS & SECRETS IN COURTYARD ---
+	# 1. Ancient Brass Fort Key on Stone Well rim / Crate
+	pickup_key_node = Node3D.new()
+	pickup_key_node.position = Vector3(5.4, 1.12, 11.1)
+	w_root.add_child(pickup_key_node)
+	var k_ring = CSGCylinder3D.new()
+	k_ring.radius = 0.16; k_ring.height = 0.05
+	k_ring.material = mat_brass
+	pickup_key_node.add_child(k_ring)
+	var k_shaft = CSGBox3D.new()
+	k_shaft.size = Vector3(0.06, 0.05, 0.42)
+	k_shaft.position = Vector3(0.0, 0.0, 0.25)
+	k_shaft.material = mat_brass
+	pickup_key_node.add_child(k_shaft)
+	var k_glow = OmniLight3D.new()
+	k_glow.light_color = Color(1.0, 0.84, 0.30)
+	k_glow.light_energy = 2.6; k_glow.omni_range = 3.5
+	pickup_key_node.add_child(k_glow)
+
+	# 2. First Aid Medkit on Left Bazaar Crate
+	pickup_med_node = Node3D.new()
+	pickup_med_node.position = Vector3(-5.0, 0.96, 8.1)
+	w_root.add_child(pickup_med_node)
+	var med_box = CSGBox3D.new()
+	med_box.size = Vector3(0.46, 0.22, 0.34)
+	med_box.material = _create_mat(Color(0.92, 0.92, 0.90), 0.5)
+	pickup_med_node.add_child(med_box)
+	var med_c1 = CSGBox3D.new()
+	med_c1.size = Vector3(0.20, 0.04, 0.06); med_c1.position = Vector3(0, 0.12, 0)
+	med_c1.material = _create_mat(Color(0.88, 0.12, 0.10), 0.3)
+	pickup_med_node.add_child(med_c1)
+
+	# 3. Sacred Gangajal Flask on Temple Steps
+	pickup_pot_node = Node3D.new()
+	pickup_pot_node.position = Vector3(-5.8, 0.55, -2.0)
+	w_root.add_child(pickup_pot_node)
+	var fl = CSGCylinder3D.new()
+	fl.radius = 0.11; fl.height = 0.34
+	fl.material = _create_mat(Color(0.32, 0.72, 0.92), 0.15, 0.1, Color(0.24, 0.65, 0.92), 1.4, 0.82)
+	pickup_pot_node.add_child(fl)
+
+	interactables = [
+		{"id": "key", "pos": Vector3(5.4, 0.0, 11.1), "radius": 3.4, "prompt": "[E / TAP] 🗝️ कुएं से प्राचीन किले की चाबी उठाएँ", "active": true},
+		{"id": "medkit", "pos": Vector3(-5.0, 0.0, 8.1), "radius": 3.2, "prompt": "[E / TAP] 🩹 फर्स्ट-एड बॉक्स उठाएँ", "active": true},
+		{"id": "potion", "pos": Vector3(-5.8, 0.0, -2.0), "radius": 3.2, "prompt": "[E / TAP] 🧪 मंदिर से पवित्र जल उठाएँ", "active": true},
+		{"id": "bell", "pos": Vector3(-7.6, 0.0, -2.0), "radius": 3.5, "prompt": "[E / TAP] 🔔 मंदिर की घंटी बजाएँ", "active": true},
+		{"id": "gate", "pos": Vector3(0.0, 0.0, -37.2), "radius": 4.8, "prompt": "[E / TAP] 🏛️ मुख्य किला द्वार खोलें", "active": true}
+	]
+
+# ==============================================================
+# 4. PLAYER RIG & 4 FRIENDS IN COURTYARD
+# ==============================================================
+func _build_player_rig() -> void:
+	player_body = CharacterBody3D.new()
+	player_body.name = "PlayerBody"
+	player_body.position = Vector3(0.0, 0.0, 26.0)
+	add_child(player_body)
+
+	var col = CollisionShape3D.new()
+	var cap = CapsuleShape3D.new()
+	cap.radius = 0.42; cap.height = 1.75
+	col.shape = cap
+	col.position = Vector3(0.0, 0.90, 0.0)
+	player_body.add_child(col)
+
+	cam_pivot = Node3D.new()
+	cam_pivot.position = Vector3(0.0, 1.66, 0.0)
+	player_body.add_child(cam_pivot)
+
+	cam = Camera3D.new()
+	cam.current = true
+	cam.fov = 72.0
+	cam_pivot.add_child(cam)
+
+	flashlight = SpotLight3D.new()
+	flashlight.light_color = Color(1.0, 0.95, 0.85)
+	flashlight.light_energy = 7.5
+	flashlight.spot_range = 38.0
+	flashlight.spot_angle = 36.0
+	flashlight.position = Vector3(0.22, -0.14, -0.18)
+	cam_pivot.add_child(flashlight)
+
+func _build_friends_in_courtyard() -> void:
+	var specs = [
+		{"who": "sahil", "pos": Vector3(-2.6, 0.0, 21.8), "yaw": 0.35},
+		{"who": "aashu", "pos": Vector3(2.4, 0.0, 21.5), "yaw": -0.35},
+		{"who": "daksh", "pos": Vector3(-1.8, 0.0, 24.4), "yaw": 0.2},
+		{"who": "shivam", "pos": Vector3(2.8, 0.0, 24.2), "yaw": -0.4}
+	]
+	for sp in specs:
+		var m = _build_person_model(sp["who"])
+		m.position = sp["pos"]
+		m.rotation.y = sp["yaw"]
+		add_child(m)
+		friends_data.append({"node": m, "pos": sp["pos"]})
+
+func _build_person_model(who: String) -> Node3D:
+	var root = Node3D.new()
+	var mat_skin = _create_mat(Color(0.84, 0.66, 0.52), 0.72)
+	var mat_dark = _create_mat(Color(0.08, 0.08, 0.10), 0.85)
+	var mat_shoe = _create_mat(Color(0.14, 0.14, 0.16), 0.75)
+
+	var mat_shirt: StandardMaterial3D
+	var mat_pants: StandardMaterial3D
+	var mat_hair = _create_mat(Color(0.09, 0.08, 0.07), 0.85)
+	if who == "sahil":
+		mat_shirt = StandardMaterial3D.new(); mat_shirt.albedo_color = Color(0.96, 0.96, 0.96)
+		if tex_sahil_shirt:
+			mat_shirt.albedo_texture = tex_sahil_shirt; mat_shirt.uv1_scale = Vector3(2.5, 2.5, 2.5)
+		mat_pants = _create_mat(Color(0.40, 0.44, 0.48), 0.82)
+	elif who == "aashu":
+		mat_shirt = _create_mat(Color(0.46, 0.36, 0.24), 0.70)
+		mat_pants = _create_mat(Color(0.18, 0.24, 0.35), 0.82)
+	elif who == "daksh":
+		mat_shirt = _create_mat(Color(0.10, 0.44, 0.38), 0.68)
+		mat_pants = _create_mat(Color(0.12, 0.13, 0.16), 0.82)
+	else:
+		mat_shirt = _create_mat(Color(0.56, 0.16, 0.18), 0.70)
+		mat_pants = _create_mat(Color(0.20, 0.22, 0.26), 0.84)
+
+	var head = CSGBox3D.new()
+	head.size = Vector3(0.26, 0.28, 0.26); head.position = Vector3(0.0, 1.54, 0.0); head.material = mat_skin
+	root.add_child(head)
+	for ex in [-0.058, 0.058]:
+		var eye = CSGBox3D.new(); eye.size = Vector3(0.04, 0.03, 0.015); eye.position = Vector3(ex, 0.02, 0.132); eye.material = mat_dark
+		head.add_child(eye)
+	var hair = CSGBox3D.new(); hair.size = Vector3(0.29, 0.11, 0.29); hair.position = Vector3(0.0, 1.69, 0.0); hair.material = mat_hair
+	root.add_child(hair)
+	var torso = CSGBox3D.new(); torso.size = Vector3(0.42, 0.56, 0.24); torso.position = Vector3(0.0, 1.10, 0.0); torso.material = mat_shirt
+	root.add_child(torso)
+	for ax in [-0.27, 0.27]:
+		var arm = CSGBox3D.new(); arm.size = Vector3(0.12, 0.48, 0.12); arm.position = Vector3(ax, 1.09, 0.0); arm.material = mat_shirt
+		root.add_child(arm)
+	for lx in [-0.12, 0.12]:
+		var leg = CSGBox3D.new(); leg.size = Vector3(0.15, 0.70, 0.16); leg.position = Vector3(lx, 0.45, 0.0); leg.material = mat_pants
+		root.add_child(leg)
+		var shoe = CSGBox3D.new(); shoe.size = Vector3(0.17, 0.10, 0.24); shoe.position = Vector3(lx, 0.06, 0.04); shoe.material = mat_shoe
+		root.add_child(shoe)
+	return root
+
+# ==============================================================
+# 5. REFERENCE-MATCHED HUD: PORTRAIT/HP + COMPASS + TOP-RIGHT MAP + HOTBAR
+# ==============================================================
+func _h_style(variant: String, radius: int = 8, border_w: int = 2) -> StyleBox:
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		return CheckpointManager.make_horror_panel(variant, radius, border_w)
+	var s = StyleBoxFlat.new()
+	s.bg_color = Color(0.06, 0.04, 0.05, 0.90)
+	s.border_color = Color(0.78, 0.58, 0.26, 0.92)
+	s.border_width_left = border_w; s.border_width_top = border_w
+	s.border_width_right = border_w; s.border_width_bottom = border_w
+	s.corner_radius_top_left = radius; s.corner_radius_top_right = radius
+	s.corner_radius_bottom_right = radius; s.corner_radius_bottom_left = radius
+	return s
+
+func _make_slot_icon_tex(kind: String) -> ImageTexture:
+	var sz = 48
+	var img = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	if kind == "flashlight":
+		for y in range(14, 34):
+			for x in range(10, 38):
+				if absf(float(y - 24)) <= 4.0 and x >= 12 and x <= 30:
+					img.set_pixel(x, y, Color(0.84, 0.68, 0.30))
+				elif absf(float(y - 24)) <= 7.0 and x > 30 and x <= 36:
+					img.set_pixel(x, y, Color(1.0, 0.88, 0.45))
+	elif kind == "medkit":
+		for y in range(12, 36):
+			for x in range(10, 38):
+				var is_cross = (absf(float(x - 24)) <= 2.5 and absf(float(y - 24)) <= 7.0) or (absf(float(y - 24)) <= 2.5 and absf(float(x - 24)) <= 7.0)
+				img.set_pixel(x, y, Color(0.86, 0.14, 0.12) if is_cross else Color(0.90, 0.90, 0.88))
+	elif kind == "potion":
+		for y in range(10, 38):
+			for x in range(16, 32):
+				var neck = y < 18 and absf(float(x - 24)) <= 3.0
+				var body = y >= 18 and Vector2(x - 24, (y - 28) * 0.9).length() <= 8.5
+				if neck: img.set_pixel(x, y, Color(0.75, 0.82, 0.92))
+				elif body: img.set_pixel(x, y, Color(0.28, 0.72, 0.95))
+	elif kind == "key":
+		for y in range(14, 34):
+			for x in range(10, 38):
+				var ring = Vector2(x - 16, y - 24).length() <= 6.5 and Vector2(x - 16, y - 24).length() >= 3.0
+				var shaft = absf(float(y - 24)) <= 2.0 and x >= 22 and x <= 36
+				var teeth = (x == 31 or x == 35) and y >= 24 and y <= 30
+				if ring or shaft or teeth:
+					img.set_pixel(x, y, Color(0.96, 0.78, 0.30))
+	return ImageTexture.create_from_image(img)
+
+func _make_friend_avatar_tex(border_col: Color, shirt_col: Color, has_glasses: bool) -> ImageTexture:
+	var sz = 96
+	var img = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var center = Vector2(48.0, 48.0)
+	for y in range(sz):
+		for x in range(sz):
+			var d = Vector2(x, y).distance_to(center)
+			if d <= 46.0 and d >= 41.5: img.set_pixel(x, y, border_col)
+			elif d < 41.5:
+				var col = Color(0.10, 0.08, 0.09, 1.0)
+				if y > 62 and absf(x - 48.0) < (y - 44.0) * 1.15: col = shirt_col
+				if Vector2((x - 48.0) / 14.0, (y - 42.0) / 17.0).length() <= 1.0:
+					col = Color(0.84, 0.66, 0.52, 1.0)
+					if y < 32 or (y < 38 and absf(x - 48.0) > 10.5): col = Color(0.10, 0.09, 0.08)
+					if y >= 40 and y <= 43 and (absf(x - 42.0) < 2.2 or absf(x - 54.0) < 2.2): col = Color(0.08, 0.08, 0.10)
+					if has_glasses and y >= 39 and y <= 45 and ((absf(x - 42.0) < 5.0 and absf(x - 42.0) > 3.2) or (absf(x - 54.0) < 5.0 and absf(x - 54.0) > 3.2)):
+						col = Color(0.15, 0.15, 0.18)
+				img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+func _build_ui() -> void:
+	ui_layer = CanvasLayer.new()
+	ui_layer.name = "BhangarhFortHUD"
+	ui_layer.layer = 112
+	add_child(ui_layer)
+
+	var vig_tex = load("res://textures/vignette.png")
+	if vig_tex:
+		var vig = TextureRect.new()
+		vig.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vig.texture = vig_tex
+		vig.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		vig.stretch_mode = TextureRect.STRETCH_SCALE
+		vig.modulate = Color(1.0, 1.0, 1.0, 0.50)
+		ui_layer.add_child(vig)
+
+	# 1. TOP-LEFT: Character Portrait + Crimson HP Bar + Stamina Bar
+	var tl_panel = PanelContainer.new()
+	tl_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	tl_panel.offset_left = 14; tl_panel.offset_top = 12
+	tl_panel.offset_right = 278; tl_panel.offset_bottom = 78
+	tl_panel.add_theme_stylebox_override("panel", _h_style("obsidian", 8, 2))
+	ui_layer.add_child(tl_panel)
+
+	var tl_hb = HBoxContainer.new()
+	tl_hb.add_theme_constant_override("separation", 10)
+	tl_panel.add_child(tl_hb)
+
+	var p_frame = PanelContainer.new()
+	p_frame.custom_minimum_size = Vector2(54, 54)
+	p_frame.add_theme_stylebox_override("panel", _h_style("gold_plaque", 6, 2))
+	tl_hb.add_child(p_frame)
+	var p_img = TextureRect.new()
+	p_img.texture = tex_avatar_player
+	p_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	p_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	p_frame.add_child(p_img)
+
+	var bars_vb = VBoxContainer.new()
+	bars_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bars_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	bars_vb.add_theme_constant_override("separation", 7)
+	tl_hb.add_child(bars_vb)
+
+	var hp_bg = ColorRect.new(); hp_bg.custom_minimum_size = Vector2(180, 12); hp_bg.color = Color(0.14, 0.04, 0.04)
+	bars_vb.add_child(hp_bg)
+	hp_fill = ColorRect.new(); hp_fill.set_anchors_preset(Control.PRESET_FULL_RECT); hp_fill.color = Color(0.76, 0.14, 0.12)
+	hp_bg.add_child(hp_fill)
+
+	var st_bg = ColorRect.new(); st_bg.custom_minimum_size = Vector2(180, 9); st_bg.color = Color(0.12, 0.10, 0.08)
+	bars_vb.add_child(st_bg)
+	stam_fill = ColorRect.new(); stam_fill.set_anchors_preset(Control.PRESET_FULL_RECT); stam_fill.color = Color(0.86, 0.80, 0.66)
+	st_bg.add_child(stam_fill)
+
+	# 2. TOP-CENTER: Horizontal Compass Bar (W - N - E)
+	compass_ctrl = BhangarhCompass.new()
+	compass_ctrl.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	compass_ctrl.offset_left = -210; compass_ctrl.offset_top = 12
+	compass_ctrl.offset_right = 210; compass_ctrl.offset_bottom = 44
+	compass_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_layer.add_child(compass_ctrl)
+
+	# 3. TOP-RIGHT: Circular Tactical Minimap + Objective Quest Box cleanly below Checkpoint HUD!
+	minimap_ctrl = BhangarhMinimap.new()
+	minimap_ctrl.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	minimap_ctrl.offset_left = -182; minimap_ctrl.offset_top = 60
+	minimap_ctrl.offset_right = -16; minimap_ctrl.offset_bottom = 226
+	minimap_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_layer.add_child(minimap_ctrl)
+
+	var q_panel = PanelContainer.new()
+	q_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	q_panel.offset_left = -275; q_panel.offset_top = 232
+	q_panel.offset_right = -16; q_panel.offset_bottom = 304
+	q_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	q_panel.add_theme_stylebox_override("panel", _h_style("obsidian", 8, 2))
+	ui_layer.add_child(q_panel)
+
+	var q_vb = VBoxContainer.new()
+	q_vb.add_theme_constant_override("separation", 3)
+	q_panel.add_child(q_vb)
+	quest_title_lbl = Label.new()
+	quest_title_lbl.text = "◆ Explore Bhangarh Fort"
+	quest_title_lbl.add_theme_font_size_override("font_size", 14)
+	quest_title_lbl.add_theme_color_override("font_color", Color(1.0, 0.84, 0.36))
+	q_vb.add_child(quest_title_lbl)
+	quest_desc_lbl = Label.new()
+	quest_desc_lbl.text = current_objective
+	quest_desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	quest_desc_lbl.add_theme_font_size_override("font_size", 12)
+	quest_desc_lbl.add_theme_color_override("font_color", Color(0.92, 0.88, 0.80))
+	q_vb.add_child(quest_desc_lbl)
+
+	# 4. BOTTOM-LEFT: 4-Slot Hotbar [1 Torch, 2 Medkit, 3 Flask, 4 Key]
+	var hb_bar = HBoxContainer.new()
+	hb_bar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	hb_bar.offset_left = 18; hb_bar.offset_top = -78
+	hb_bar.offset_right = 278; hb_bar.offset_bottom = -16
+	hb_bar.add_theme_constant_override("separation", 8)
+	ui_layer.add_child(hb_bar)
+
+	var slot_defs = [
+		{"num": "1", "tex": _make_slot_icon_tex("flashlight"), "show": true},
+		{"num": "2", "tex": _make_slot_icon_tex("medkit"), "show": false},
+		{"num": "3", "tex": _make_slot_icon_tex("potion"), "show": false},
+		{"num": "4", "tex": _make_slot_icon_tex("key"), "show": false}
+	]
+	for idx in range(4):
+		var slot = PanelContainer.new()
+		slot.custom_minimum_size = Vector2(56, 56)
+		slot.add_theme_stylebox_override("panel", _h_style("gold_plaque" if idx == 0 else "obsidian", 6, 2))
+		var s_idx = idx + 1
+		slot.gui_input.connect(func(ev: InputEvent):
+			if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
+				_select_hotbar_slot(s_idx)
+		)
+		hb_bar.add_child(slot)
+		hotbar_slots.append(slot)
+
+		var ic = TextureRect.new()
+		ic.texture = slot_defs[idx]["tex"]
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.visible = slot_defs[idx]["show"]
+		slot.add_child(ic)
+		hotbar_icons.append(ic)
+
+		var nl = Label.new()
+		nl.text = slot_defs[idx]["num"]
+		nl.add_theme_font_size_override("font_size", 11)
+		nl.add_theme_color_override("font_color", Color(0.92, 0.84, 0.65))
+		slot.add_child(nl)
+
+	# 5. INTERACT PROMPT & TOAST & SUBTITLES
+	interact_prompt = PanelContainer.new()
+	interact_prompt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	interact_prompt.offset_left = -210; interact_prompt.offset_top = -170
+	interact_prompt.offset_right = 210; interact_prompt.offset_bottom = -126
+	interact_prompt.visible = false
+	interact_prompt.add_theme_stylebox_override("panel", _h_style("gold_plaque", 10, 2))
+	interact_prompt.gui_input.connect(func(ev: InputEvent):
+		if (ev is InputEventMouseButton and ev.pressed) or (ev is InputEventScreenTouch and ev.pressed):
+			_trigger_nearest_interact()
+	)
+	ui_layer.add_child(interact_prompt)
+	interact_lbl = Label.new()
+	interact_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	interact_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	interact_lbl.add_theme_font_size_override("font_size", 15)
+	interact_lbl.add_theme_color_override("font_color", Color(1.0, 0.90, 0.56))
+	interact_prompt.add_child(interact_lbl)
+
+	toast_panel = PanelContainer.new()
+	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_panel.offset_left = -280; toast_panel.offset_top = 54
+	toast_panel.offset_right = 280; toast_panel.offset_bottom = 100
+	toast_panel.visible = false
+	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_panel.add_theme_stylebox_override("panel", _h_style("obsidian", 8, 2))
+	ui_layer.add_child(toast_panel)
+	toast_lbl = Label.new()
+	toast_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	toast_lbl.add_theme_font_size_override("font_size", 14)
+	toast_lbl.add_theme_color_override("font_color", Color(1.0, 0.88, 0.58))
+	toast_panel.add_child(toast_lbl)
+
+	subtitle_panel = PanelContainer.new()
+	subtitle_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	subtitle_panel.offset_left = 290; subtitle_panel.offset_top = -124
+	subtitle_panel.offset_right = -290; subtitle_panel.offset_bottom = -16
+	subtitle_panel.visible = false
+	subtitle_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	subtitle_panel.add_theme_stylebox_override("panel", _h_style("parchment_tex", 10, 2))
+	ui_layer.add_child(subtitle_panel)
+	var sub_hb = HBoxContainer.new(); sub_hb.add_theme_constant_override("separation", 12)
+	subtitle_panel.add_child(sub_hb)
+	avatar_rect = TextureRect.new(); avatar_rect.custom_minimum_size = Vector2(76, 76)
+	avatar_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; avatar_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	sub_hb.add_child(avatar_rect)
+	var svb = VBoxContainer.new(); svb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sub_hb.add_child(svb)
+	speaker_lbl = Label.new(); speaker_lbl.add_theme_font_size_override("font_size", 14)
+	svb.add_child(speaker_lbl)
+	dialogue_lbl = Label.new(); dialogue_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_lbl.add_theme_font_size_override("font_size", 16)
+	dialogue_lbl.add_theme_color_override("font_color", Color(0.96, 0.92, 0.84))
+	svb.add_child(dialogue_lbl)
+
+	# 6. CHAPTER COMPLETE CARD (Climbing up toward Hidden Chamber)
+	end_card = PanelContainer.new()
+	end_card.set_anchors_preset(Control.PRESET_CENTER)
+	end_card.offset_left = -335; end_card.offset_top = -170
+	end_card.offset_right = 335; end_card.offset_bottom = 170
+	end_card.visible = false
+	end_card.add_theme_stylebox_override("panel", _h_style("parchment_tex", 14, 3))
+	ui_layer.add_child(end_card)
+	var ec_vb = VBoxContainer.new(); ec_vb.alignment = BoxContainer.ALIGNMENT_CENTER; ec_vb.add_theme_constant_override("separation", 14)
+	end_card.add_child(ec_vb)
+	var ec_t = Label.new(); ec_t.text = "🔱 भानगढ़ किले के मुख्य द्वार के अंदर प्रवेश!"
+	ec_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ec_t.add_theme_font_size_override("font_size", 20)
+	ec_t.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36)); ec_vb.add_child(ec_t)
+	var ec_d = Label.new()
+	ec_d.text = "कुएं से चाबी ढूँढकर आपने भानगढ़ किले का भारी मुख्य दरवाज़ा खोल दिया है!\nऊपर जलते महल और गुप्त तहखाने की सीढ़ियों पर कृपाल की तलाश जारी होगी..."
+	ec_d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ec_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ec_d.add_theme_font_size_override("font_size", 15); ec_d.add_theme_color_override("font_color", Color(0.96, 0.90, 0.82))
+	ec_vb.add_child(ec_d)
+	var ec_btns = HBoxContainer.new(); ec_btns.alignment = BoxContainer.ALIGNMENT_CENTER; ec_btns.add_theme_constant_override("separation", 16)
+	ec_vb.add_child(ec_btns)
+	var rep = Button.new(); rep.text = "🔄 EXPLORE AGAIN"; rep.custom_minimum_size = Vector2(215, 46)
+	rep.add_theme_stylebox_override("normal", _h_style("gold_plaque", 10, 2)); rep.add_theme_color_override("font_color", Color(0.98, 0.88, 0.62))
+	rep.pressed.connect(func(): get_tree().reload_current_scene()); ec_btns.add_child(rep)
+	var men = Button.new(); men.text = "🏛️ STORY CHECKPOINTS"; men.custom_minimum_size = Vector2(235, 46)
+	men.add_theme_stylebox_override("normal", _h_style("ember_btn", 10, 2)); men.add_theme_color_override("font_color", Color(1.0, 0.94, 0.86))
+	men.pressed.connect(func():
+		if CheckpointManager: CheckpointManager.open_menu()
+	); ec_btns.add_child(men)
+
+# ==============================================================
+# 6. GAMEPLAY, INTERACTION, VOICE & PHYSICS
+# ==============================================================
+func _play_intro_sequence() -> void:
+	_show_bubble("🎒 साहिल (SAHIL)", tex_avatar_sahil, Color(1.0, 0.82, 0.42), "bf_arrive_sahil", "\"यार ये जगह तो बिल्कुल भूतिया लग रही है! ऊपर पहाड़ी पर पूरा किला जलती मशालों से चमक रहा है—और सामने ये खंडहर बाज़ार!\"")
+	await get_tree().create_timer(6.2).timeout
+	if not stage_complete and not has_fort_key:
+		_show_bubble("👓 आशुतोष (AASHUTOSH)", tex_avatar_aashu, Color(0.45, 0.82, 1.0), "bf_temple_aashu", "\"ध्यान से देखना भाई लोग, इसी मंदिर और कुएं के पास किले के गुप्त तहखाने की चाबी मिल सकती है! ऊपर मैप और कम्पास पर नज़र रखना!\"")
+
+func _show_bubble(spk: String, av: Texture2D, col: Color, v_key: String, txt: String) -> void:
+	if not subtitle_panel: return
+	subtitle_panel.visible = true
+	speaker_lbl.text = spk; speaker_lbl.add_theme_color_override("font_color", col)
+	dialogue_lbl.text = txt; avatar_rect.texture = av
+	_play_voice(v_key)
+	await get_tree().create_timer(5.5).timeout
+	if dialogue_lbl.text == txt:
+		subtitle_panel.visible = false
+
+func _show_toast(msg: String, dur: float = 3.5) -> void:
+	if not toast_panel: return
+	toast_lbl.text = msg; toast_panel.visible = true; toast_timer = dur
+
+func _select_hotbar_slot(slot_num: int) -> void:
+	active_slot = slot_num
+	for i in range(hotbar_slots.size()):
+		hotbar_slots[i].add_theme_stylebox_override("panel", _h_style("gold_plaque" if (i + 1) == slot_num else "obsidian", 6, 2))
+	if slot_num == 1:
+		flashlight_on = not flashlight_on
+		if flashlight: flashlight.visible = flashlight_on
+		if audio_click and audio_click.stream: audio_click.play()
+		_show_toast("🔦 टॉर्च " + ("चालू" if flashlight_on else "बंद"), 1.6)
+	elif slot_num == 2 and has_medkit:
+		hp = minf(100.0, hp + 30.0)
+		_show_toast("🩹 फर्स्ट-एड इस्तेमाल किया — HP पूरा!", 2.2)
+	elif slot_num == 3 and has_potion:
+		stamina = 100.0
+		_show_toast("🧪 पवित्र जल पीया — Stamina फुल!", 2.2)
+
+func _trigger_nearest_interact() -> void:
+	if stage_complete: return
+	var best: Dictionary = {}
+	var best_d: float = 999.0
+	for it in interactables:
+		if not it["active"]: continue
+		var d = Vector2(player_body.position.x - it["pos"].x, player_body.position.z - it["pos"].z).length()
+		if d <= it["radius"] and d < best_d:
+			best_d = d; best = it
+	if best.is_empty(): return
+
+	if best["id"] == "key":
+		best["active"] = false
+		has_fort_key = true
+		if pickup_key_node: pickup_key_node.visible = false
+		hotbar_icons[3].visible = true
+		if audio_click and audio_click.stream: audio_click.play()
+		current_objective = "Unlock & enter the Main Arched Fort Gate (North)."
+		objective_target = Vector3(0.0, 0.0, -40.0)
+		quest_desc_lbl.text = current_objective
+		_show_toast("🗝️ प्राचीन किले की चाबी मिल गई! अब उत्तर (N) मुख्य द्वार की तरफ जाएँ!", 4.5)
+	elif best["id"] == "medkit":
+		best["active"] = false; has_medkit = true
+		if pickup_med_node: pickup_med_node.visible = false
+		hotbar_icons[1].visible = true
+		if audio_click and audio_click.stream: audio_click.play()
+		_show_toast("🩹 फर्स्ट-एड बॉक्स स्लॉट [2] में जोड़ा गया!", 2.8)
+	elif best["id"] == "potion":
+		best["active"] = false; has_potion = true
+		if pickup_pot_node: pickup_pot_node.visible = false
+		hotbar_icons[2].visible = true
+		if audio_click and audio_click.stream: audio_click.play()
+		_show_toast("🧪 पवित्र जल स्लॉट [3] में जोड़ा गया!", 2.8)
+	elif best["id"] == "bell":
+		if audio_boom and audio_boom.stream:
+			audio_boom.pitch_scale = 1.45; audio_boom.play()
+		if bell_pivot:
+			var tw = create_tween()
+			tw.tween_property(bell_pivot, "rotation_degrees:z", 18.0, 0.16)
+			tw.tween_property(bell_pivot, "rotation_degrees:z", -14.0, 0.24)
+			tw.tween_property(bell_pivot, "rotation_degrees:z", 0.0, 0.35)
+		_show_toast("🔔 मंदिर की प्राचीन घंटी की गूँज पूरे किले में गूँज उठी!", 3.2)
+	elif best["id"] == "gate":
+		if not has_fort_key:
+			_show_toast("🔒 द्वार बंद है! पहले दाईं तरफ गोल कुएं (Well) के पास से चाबी ढूँढें!", 4.0)
+			return
+		best["active"] = false
+		gate_unlocked = true
+		if gate_blocker: gate_blocker.queue_free()
+		if audio_door and audio_door.stream: audio_door.play()
+		var tw = create_tween(); tw.set_parallel(true)
+		tw.tween_property(gate_l_pivot, "rotation_degrees:y", -82.0, 1.35)
+		tw.tween_property(gate_r_pivot, "rotation_degrees:y", 82.0, 1.35)
+		current_objective = "Ascend the stone stairs inside the Fort Gate!"
+		objective_target = Vector3(0.0, 0.0, -52.0)
+		quest_desc_lbl.text = current_objective
+		_show_bubble("😎 दक्ष (DAKSH)", tex_avatar_daksh, Color(0.28, 0.95, 0.72), "bf_gate_daksh", "\"मुख्य द्वार खुल गया! चलो सब लोग टॉर्च ऑन रखो—कृपाल पक्का इसी किले के अंदर गुप्त कक्ष में फंसा होगा!\"")
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_F: _select_hotbar_slot(1)
+		elif event.keycode == KEY_1: _select_hotbar_slot(1)
+		elif event.keycode == KEY_2: _select_hotbar_slot(2)
+		elif event.keycode == KEY_3: _select_hotbar_slot(3)
+		elif event.keycode == KEY_4: _select_hotbar_slot(4)
+		elif event.keycode == KEY_E: _trigger_nearest_interact()
+
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed and event.position.y > 70 and event.position.y < 600:
+			is_dragging_look = true
+		elif not event.pressed:
+			is_dragging_look = false
+	elif event is InputEventMouseMotion and is_dragging_look:
+		player_yaw -= event.relative.x * 0.0042
+		cam_pitch = clampf(cam_pitch - event.relative.y * 0.0035, -0.55, 0.65)
+	elif event is InputEventScreenTouch:
+		if event.pressed and drag_touch_id == -1 and event.position.x > 290 and event.position.x < 960 and event.position.y > 80:
+			drag_touch_id = event.index
+		elif not event.pressed and event.index == drag_touch_id:
+			drag_touch_id = -1
+	elif event is InputEventScreenDrag and event.index == drag_touch_id:
+		player_yaw -= event.relative.x * 0.0052
+		cam_pitch = clampf(cam_pitch - event.relative.y * 0.0042, -0.55, 0.65)
+
+func _physics_process(delta: float) -> void:
+	if stage_complete: return
+	anim_time += delta
+
+	if toast_timer > 0.0:
+		toast_timer -= delta
+		if toast_timer <= 0.0 and toast_panel: toast_panel.visible = false
+
+	# Flicker all fire braziers & hanging lanterns smoothly
+	for fl in flickering_lights:
+		var l: OmniLight3D = fl["light"]
+		var ph: float = fl["phase"]
+		l.light_energy = fl["base"] * (0.86 + 0.14 * sin(anim_time * 9.0 + ph) * cos(anim_time * 17.0 + ph))
+
+	if pickup_key_node and pickup_key_node.visible:
+		pickup_key_node.rotation.y += delta * 2.2
+	if pickup_pot_node and pickup_pot_node.visible:
+		pickup_pot_node.rotation.y += delta * 1.4
+
+	if Input.is_action_just_pressed("flashlight"):
+		_select_hotbar_slot(1)
+	if Input.is_action_just_pressed("interact"):
+		_trigger_nearest_interact()
+
+	var move_dir = Vector2.ZERO
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or Input.is_action_pressed("move_forward") or Input.is_action_pressed("ui_up"):
+		move_dir.y += 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_action_pressed("move_backward") or Input.is_action_pressed("ui_down"):
+		move_dir.y -= 1.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Input.is_action_pressed("move_left") or Input.is_action_pressed("ui_left"):
+		move_dir.x -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or Input.is_action_pressed("move_right") or Input.is_action_pressed("ui_right"):
+		move_dir.x += 1.0
+
+	var is_sprinting = (Input.is_key_pressed(KEY_SHIFT) or Input.is_action_pressed("sprint")) and move_dir.length() > 0.1 and stamina > 4.0
+	if is_sprinting:
+		stamina = maxf(0.0, stamina - delta * 22.0)
+	else:
+		stamina = minf(100.0, stamina + delta * 15.0)
+	if stam_fill: stam_fill.anchor_right = stamina / 100.0
+	if hp_fill: hp_fill.anchor_right = hp / 100.0
+
+	var fwd = Vector3(-sin(player_yaw), 0.0, -cos(player_yaw))
+	var rgt = Vector3(cos(player_yaw), 0.0, -sin(player_yaw))
+	var wish = (fwd * move_dir.y + rgt * move_dir.x)
+	if wish.length() > 0.01:
+		wish = wish.normalized()
+	var spd = SPRINT_SPEED if is_sprinting else WALK_SPEED
+
+	player_body.velocity.x = wish.x * spd
+	player_body.velocity.z = wish.z * spd
+	if not player_body.is_on_floor():
+		player_body.velocity.y -= GRAVITY * delta
+	else:
+		player_body.velocity.y = 0.0
+	player_body.move_and_slide()
+
+	cam_pivot.rotation.y = player_yaw
+	cam_pivot.rotation.x = cam_pitch
+	if wish.length() > 0.1:
+		cam_pivot.position.y = 1.66 + sin(anim_time * (12.0 if is_sprinting else 8.0)) * 0.045
+		footstep_timer -= delta
+		if footstep_timer <= 0.0:
+			footstep_timer = 0.36 if is_sprinting else 0.52
+			if audio_footstep and audio_footstep.stream: audio_footstep.play()
+	else:
+		cam_pivot.position.y = lerpf(cam_pivot.position.y, 1.66, delta * 8.0)
+
+	# Update Compass & Top-Right Circular Minimap!
+	if compass_ctrl:
+		compass_ctrl.yaw_rad = player_yaw
+		compass_ctrl.player_pos = player_body.position
+		compass_ctrl.target_pos = objective_target
+		compass_ctrl.queue_redraw()
+	if minimap_ctrl:
+		minimap_ctrl.player_pos = player_body.position
+		minimap_ctrl.player_yaw = player_yaw
+		minimap_ctrl.target_pos = objective_target
+		minimap_ctrl.gate_open = gate_unlocked
+		var fpts: Array[Vector3] = []
+		for f in friends_data:
+			fpts.append(f["pos"])
+		minimap_ctrl.friends = fpts
+		minimap_ctrl.queue_redraw()
+
+	# Nearest Interactable Prompt
+	var near_prompt = ""
+	var near_d = 999.0
+	for it in interactables:
+		if not it["active"]: continue
+		var d = Vector2(player_body.position.x - it["pos"].x, player_body.position.z - it["pos"].z).length()
+		if d <= it["radius"] and d < near_d:
+			near_d = d; near_prompt = it["prompt"]
+	if near_prompt != "":
+		interact_lbl.text = near_prompt
+		interact_prompt.visible = true
+	else:
+		interact_prompt.visible = false
+
+	# Reach inside unlocked Main Fort Gate & ascend steps -> Trigger Chapter Complete
+	if gate_unlocked and player_body.position.z <= -48.5:
+		stage_complete = true
+		if CheckpointManager: CheckpointManager.set_controls_suppressed(true)
+		end_card.visible = true

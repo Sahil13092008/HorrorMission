@@ -121,6 +121,14 @@ const CHAPTERS = [
 		"title": "SUV Drive to Bhangarh (5 Hours Later)",
 		"sub": "पाँचों दोस्तों का SUV में बैठना, प्रोटेगोनिस्ट का गाड़ी चलाना और '5 Hours Later'",
 		"scene": "res://scenes/bhangarh_drive.tscn"
+	},
+	{
+		"num": "11",
+		"icon": "🏰",
+		"id": "bhangarh_fort",
+		"title": "Bhangarh Fort Courtyard & Bazaar",
+		"sub": "चाँदनी रात में भानगढ़ मंदिर, गोल कुआँ, मुख्य द्वार, पहाड़ी महल व टॉप-राइट मिनीमैप",
+		"scene": "res://scenes/bhangarh_fort.tscn"
 	}
 ]
 
