@@ -1,0 +1,1428 @@
+extends Node3D
+
+# ==============================================================
+# BHANGARH_DRIVE.GD — CHAPTER 10
+# 1. All 5 Friends (Player, Daksh, Shivam, Sahil, Aashutosh) board the Rescue SUV
+#    - Protagonist sits in Driver Seat (+X), Daksh beside, Sahil/Aashutosh/Shivam rear bench
+# 2. Playable Haunted Night Jungle Highway Driving (Vehicle controls + 1st/3rd Person POV)
+# 3. Dramatic "⏳ 5 HOURS LATER" time-skip sequence -> Bhangarh Outskirts cliffhanger
+# ==============================================================
+
+enum Phase {
+	BOARD_CAR,
+	PLAYABLE_DRIVE,
+	TIME_SKIP_5HR,
+	MISSION_COMPLETE
+}
+
+var current_phase: Phase = Phase.BOARD_CAR
+
+# --- DRIVING PHYSICS CONSTANTS ---
+const DRIVE_MAX_SPEED: float = 26.0
+const DRIVE_ACCEL: float = 11.5
+const DRIVE_BRAKE: float = 18.0
+const DRIVE_TARGET_Z: float = -245.0
+const ARRIVAL_Z: float = -345.0
+
+var car_pos: Vector3 = Vector3(0.0, 0.0, 0.0)
+var car_yaw: float = 0.0
+var car_speed: float = 0.0
+var steer_input: float = 0.0
+var is_cockpit_pov: bool = true
+var look_yaw_off: float = 0.0
+var look_pitch_off: float = -0.04
+var is_dragging_look: bool = false
+var drag_touch_id: int = -1
+var anim_time: float = 0.0
+var drive_chat_stage: int = 0
+
+# --- NODES ---
+var world_env: WorldEnvironment
+var moon_light: DirectionalLight3D
+
+var suv_root: Node3D
+var suv_body: Node3D
+var steering_wheel: Node3D
+var door_l_pivot: Node3D
+var door_r_pivot: Node3D
+var wheel_meshes: Array[MeshInstance3D] = []
+var cam_pivot: Node3D
+var cam: Camera3D
+
+var seat_player: Node3D
+var seat_daksh: Node3D
+var seat_sahil: Node3D
+var seat_aashu: Node3D
+var seat_shivam: Node3D
+
+var out_friends: Array[Node3D] = []
+var standing_walking: bool = false
+
+# --- AUDIO ---
+var audio_engine: AudioStreamPlayer
+var audio_engine_start: AudioStreamPlayer
+var audio_door_open: AudioStreamPlayer
+var audio_door_close: AudioStreamPlayer
+var audio_horn: AudioStreamPlayer
+var audio_ambience: AudioStreamPlayer
+var audio_boom: AudioStreamPlayer
+var audio_click: AudioStreamPlayer
+var audio_voice: AudioStreamPlayer
+var voice_streams: Dictionary = {}
+
+# --- UI ---
+var ui_root: CanvasLayer
+var mission_banner: PanelContainer
+var banner_label: Label
+var speed_label: Label
+var view_btn: Button
+var skip_btn: Button
+var subtitle_panel: PanelContainer
+var avatar_rect: TextureRect
+var speaker_label: Label
+var dialogue_label: Label
+var advance_tip: Label
+var toast_panel: PanelContainer
+var toast_label: Label
+var toast_timer: float = 0.0
+
+var fade_overlay: ColorRect
+var time_skip_card: PanelContainer
+var time_skip_title: Label
+var time_skip_sub: Label
+var end_card: PanelContainer
+
+var active_dialogues: Array[Dictionary] = []
+var dialogue_idx: int = 0
+var can_advance_dialogue: bool = false
+var dialogue_done_callback: Callable
+
+var tex_avatar_player: Texture2D
+var tex_avatar_sahil: Texture2D
+var tex_avatar_aashu: Texture2D
+var tex_avatar_daksh: Texture2D
+var tex_avatar_shivam: Texture2D
+var tex_sahil_shirt: Texture2D
+
+func _ready() -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if CheckpointManager:
+		CheckpointManager.set_money(3000, false)
+		CheckpointManager.set_control_mode("vehicle")
+		CheckpointManager.set_controls_suppressed(true)
+
+	tex_avatar_player = load("res://textures/avatar_player.png")
+	tex_avatar_sahil = load("res://textures/avatar_sahil.png")
+	tex_avatar_aashu = load("res://textures/avatar_aashutosh.png")
+	tex_sahil_shirt = load("res://textures/tex_sahil_shirt.png")
+	tex_avatar_daksh = _make_friend_avatar_tex(Color(0.12, 0.78, 0.62), Color(0.12, 0.42, 0.36), false)
+	tex_avatar_shivam = _make_friend_avatar_tex(Color(1.0, 0.62, 0.22), Color(0.54, 0.14, 0.18), true)
+
+	_setup_atmosphere()
+	_setup_audio()
+	_build_highway_world()
+	_build_playable_suv()
+	_build_outside_cast()
+	_build_ui()
+
+	_start_boarding_sequence()
+
+# ==============================================================
+# 1. ATMOSPHERE & AUDIO
+# ==============================================================
+func _road_center_x(z_pos: float) -> float:
+	if z_pos < -280.0:
+		return sin(-280.0 * 0.022) * 5.2
+	return sin(z_pos * 0.022) * 5.2
+
+func _setup_atmosphere() -> void:
+	world_env = WorldEnvironment.new()
+	var env = Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.025, 0.018, 0.032)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.20, 0.21, 0.30)
+	env.ambient_light_energy = 0.72
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.05, 0.045, 0.08)
+	env.fog_density = 0.022
+	env.glow_enabled = true
+	env.glow_intensity = 0.75
+	env.glow_bloom = 0.18
+	world_env.environment = env
+	add_child(world_env)
+
+	moon_light = DirectionalLight3D.new()
+	moon_light.light_color = Color(0.75, 0.80, 1.0)
+	moon_light.light_energy = 0.58
+	moon_light.rotation_degrees = Vector3(-36.0, 26.0, 0.0)
+	add_child(moon_light)
+
+	var moon = CSGSphere3D.new()
+	moon.radius = 5.5
+	moon.position = Vector3(-42.0, 38.0, -320.0)
+	moon.material = _create_mat(Color(1.0, 0.35, 0.22), 0.2, 0.0, Color(1.0, 0.28, 0.16), 2.8)
+	add_child(moon)
+
+func _load_audio_safe(path: String) -> AudioStream:
+	if ResourceLoader.exists(path):
+		return load(path)
+	return null
+
+func _setup_audio() -> void:
+	var a_root = Node.new()
+	a_root.name = "DriveAudio"
+	add_child(a_root)
+
+	audio_ambience = AudioStreamPlayer.new()
+	audio_ambience.stream = _load_audio_safe("res://audio/bhangarh_ambience.wav")
+	audio_ambience.volume_db = -12.0
+	a_root.add_child(audio_ambience)
+	if audio_ambience.stream: audio_ambience.play()
+
+	audio_engine = AudioStreamPlayer.new()
+	audio_engine.stream = _load_audio_safe("res://audio/car_engine_loop.wav")
+	audio_engine.volume_db = -10.0
+	audio_engine.pitch_scale = 0.90
+	a_root.add_child(audio_engine)
+
+	audio_engine_start = AudioStreamPlayer.new()
+	audio_engine_start.stream = _load_audio_safe("res://audio/car_engine_start.wav")
+	audio_engine_start.volume_db = -3.0
+	a_root.add_child(audio_engine_start)
+
+	audio_door_open = AudioStreamPlayer.new()
+	audio_door_open.stream = _load_audio_safe("res://audio/car_door_open.wav")
+	audio_door_open.volume_db = -2.0
+	a_root.add_child(audio_door_open)
+
+	audio_door_close = AudioStreamPlayer.new()
+	audio_door_close.stream = _load_audio_safe("res://audio/car_door_close.wav")
+	audio_door_close.volume_db = -2.0
+	a_root.add_child(audio_door_close)
+
+	audio_horn = AudioStreamPlayer.new()
+	audio_horn.stream = _load_audio_safe("res://audio/van_horn.wav")
+	audio_horn.volume_db = -5.0
+	a_root.add_child(audio_horn)
+
+	audio_boom = AudioStreamPlayer.new()
+	audio_boom.stream = _load_audio_safe("res://audio/chapter_boom.wav")
+	audio_boom.volume_db = -1.0
+	a_root.add_child(audio_boom)
+
+	audio_click = AudioStreamPlayer.new()
+	audio_click.stream = _load_audio_safe("res://audio/fir_stamp.wav")
+	audio_click.volume_db = -8.0
+	a_root.add_child(audio_click)
+
+	audio_voice = AudioStreamPlayer.new()
+	audio_voice.volume_db = 4.5
+	a_root.add_child(audio_voice)
+
+	for k in ["bd_board_daksh", "bd_drive_daksh", "bd_drive_aashu", "bd_5hr_later"]:
+		voice_streams[k] = _load_audio_safe("res://audio/%s.mp3" % k)
+
+func _play_voice(key: String) -> void:
+	if not audio_voice:
+		return
+	audio_voice.stop()
+	var st = voice_streams.get(key, null)
+	if st:
+		audio_voice.stream = st
+		audio_voice.play()
+
+func _play_click(pitch: float = 1.15) -> void:
+	if audio_click and audio_click.stream:
+		audio_click.pitch_scale = pitch
+		audio_click.play()
+
+# ==============================================================
+# 2. MATERIALS & WINDING JUNGLE-TO-BHANGARH HIGHWAY WORLD
+# ==============================================================
+func _create_mat(col: Color, rough: float = 0.78, metal: float = 0.0, emit: Color = Color.BLACK, emit_e: float = 0.0, alpha: float = 1.0) -> StandardMaterial3D:
+	var m = StandardMaterial3D.new()
+	m.albedo_color = Color(col.r, col.g, col.b, alpha)
+	m.roughness = rough
+	m.metallic = metal
+	if alpha < 0.99:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if emit_e > 0.0:
+		m.emission_enabled = true
+		m.emission = emit
+		m.emission_energy_multiplier = emit_e
+	return m
+
+func _create_noise_pbr_mat(col: Color, bump_scale: float = 0.14, freq: float = 2.0, rough: float = 0.85) -> StandardMaterial3D:
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.roughness = rough
+	var noise = FastNoiseLite.new()
+	noise.frequency = freq * 0.05
+	noise.fractal_octaves = 3
+	var n_tex = NoiseTexture2D.new()
+	n_tex.width = 128
+	n_tex.height = 128
+	n_tex.noise = noise
+	n_tex.as_normal_map = true
+	n_tex.bump_strength = bump_scale * 16.0
+	mat.normal_enabled = true
+	mat.normal_texture = n_tex
+	return mat
+
+func _build_highway_world() -> void:
+	var mat_asphalt = _create_noise_pbr_mat(Color(0.08, 0.08, 0.095), 0.16, 2.8, 0.88)
+	var mat_dirt = _create_noise_pbr_mat(Color(0.11, 0.085, 0.065), 0.18, 2.4, 0.95)
+	var mat_dash = _create_mat(Color(0.88, 0.72, 0.24), 0.7)
+	var mat_edge = _create_mat(Color(0.75, 0.75, 0.78), 0.7)
+	var mat_bark = _create_noise_pbr_mat(Color(0.14, 0.10, 0.07), 0.22, 3.0, 0.92)
+	var mat_fol1 = _create_mat(Color(0.05, 0.13, 0.06), 0.92)
+	var mat_fol2 = _create_mat(Color(0.03, 0.09, 0.05), 0.95)
+	var mat_refl = _create_mat(Color(1.0, 0.45, 0.12), 0.2, 0.0, Color(1.0, 0.42, 0.12), 2.5)
+	var mat_stone = _create_noise_pbr_mat(Color(0.24, 0.20, 0.17), 0.22, 2.0, 0.92)
+
+	var w_root = Node3D.new()
+	w_root.name = "JungleHighwayWorld"
+	add_child(w_root)
+
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 7731
+
+	# 48 road segments from Z = +24 down to Z = -360
+	var seg_len = 8.0
+	for i in range(48):
+		var z0 = 24.0 - float(i) * seg_len
+		var z1 = z0 - seg_len
+		var zc = (z0 + z1) * 0.5
+		var x0 = _road_center_x(z0)
+		var x1 = _road_center_x(z1)
+		var xc = (x0 + x1) * 0.5
+		var seg_ang = atan2(x0 - x1, z0 - z1)
+
+		var seg = Node3D.new()
+		seg.position = Vector3(xc, 0.0, zc)
+		seg.rotation.y = seg_ang
+		w_root.add_child(seg)
+
+		var road = CSGBox3D.new()
+		road.size = Vector3(9.4, 0.12, seg_len + 0.45)
+		road.position = Vector3(0.0, -0.06, 0.0)
+		road.material = mat_asphalt
+		seg.add_child(road)
+
+		for side in [-1.0, 1.0]:
+			var g = CSGBox3D.new()
+			g.size = Vector3(24.0, 0.16, seg_len + 0.6)
+			g.position = Vector3(side * 16.5, -0.10, 0.0)
+			g.material = mat_dirt
+			seg.add_child(g)
+
+			var el = CSGBox3D.new()
+			el.size = Vector3(0.14, 0.02, seg_len + 0.2)
+			el.position = Vector3(side * 4.3, 0.01, 0.0)
+			el.material = mat_edge
+			seg.add_child(el)
+
+			# Reflective roadside guide bollard every 2 segments
+			if i % 2 == 0:
+				var bol = CSGCylinder3D.new()
+				bol.radius = 0.08
+				bol.height = 0.72
+				bol.position = Vector3(side * 4.9, 0.36, 0.0)
+				bol.material = mat_edge
+				seg.add_child(bol)
+
+				var ref = CSGBox3D.new()
+				ref.size = Vector3(0.18, 0.12, 0.18)
+				ref.position = Vector3(side * 4.9, 0.60, 0.0)
+				ref.material = mat_refl
+				seg.add_child(ref)
+
+		var dash = CSGBox3D.new()
+		dash.size = Vector3(0.16, 0.02, 3.6)
+		dash.position = Vector3(0.0, 0.01, 0.0)
+		dash.material = mat_dash
+		seg.add_child(dash)
+
+		# Dense forest trees along both sides (and ruined Aravalli stone hills after Z < -280!)
+		for side in [-1.0, 1.0]:
+			for t in range(3):
+				var tx = side * rng.randf_range(5.6, 17.5)
+				var tz = rng.randf_range(-3.6, 3.6)
+				var th = rng.randf_range(6.8, 12.8)
+				var tr = rng.randf_range(0.22, 0.44)
+
+				var trunk = CSGCylinder3D.new()
+				trunk.radius = tr
+				trunk.height = th
+				trunk.position = Vector3(tx, th * 0.48, tz)
+				trunk.material = mat_bark
+				seg.add_child(trunk)
+
+				var cr = CSGSphere3D.new()
+				cr.radius = rng.randf_range(1.9, 3.2)
+				cr.position = Vector3(tx, th * 0.85, tz)
+				cr.scale = Vector3(1.25, 0.85, 1.25)
+				cr.material = mat_fol1 if (i + t) % 2 == 0 else mat_fol2
+				seg.add_child(cr)
+
+		if zc < -290.0 and i % 2 == 0:
+			for side in [-1.0, 1.0]:
+				var hill = CSGBox3D.new()
+				hill.size = Vector3(10.0, rng.randf_range(8.0, 16.0), 9.0)
+				hill.position = Vector3(side * 19.0, 5.0, 0.0)
+				hill.material = mat_stone
+				seg.add_child(hill)
+
+	# Post-5-Hour Bhangarh Outskirts Milestone & Warning Arch around ARRIVAL_Z (-345)
+	var sign_x = _road_center_x(-358.0) - 4.7
+	var s_post = CSGCylinder3D.new()
+	s_post.radius = 0.08
+	s_post.height = 2.6
+	s_post.position = Vector3(sign_x, 1.3, -358.0)
+	s_post.material = _create_mat(Color(0.2, 0.2, 0.22), 0.5, 0.7)
+	w_root.add_child(s_post)
+
+	var s_board = CSGBox3D.new()
+	s_board.size = Vector3(3.4, 1.35, 0.12)
+	s_board.position = Vector3(sign_x + 0.6, 2.25, -358.0)
+	s_board.rotation_degrees = Vector3(0.0, 16.0, 0.0)
+	s_board.material = _create_mat(Color(0.08, 0.04, 0.04), 0.6)
+	w_root.add_child(s_board)
+
+	var s_lbl = Label3D.new()
+	s_lbl.text = "⚠ पुरातत्व विभाग चेतावनी\nभानगढ़ किला — 1 KM\nसूर्यास्त के बाद प्रवेश वर्जित!"
+	s_lbl.font_size = 18
+	s_lbl.modulate = Color(1.0, 0.82, 0.30)
+	s_lbl.position = Vector3(sign_x + 0.62, 2.25, -357.92)
+	s_lbl.rotation_degrees = Vector3(0.0, 16.0, 0.0)
+	w_root.add_child(s_lbl)
+
+# ==============================================================
+# 3. HIGH-DETAIL 5-SEATER RESCUE SUV + ALL 5 FRIENDS SEATED INSIDE
+# ==============================================================
+func _build_playable_suv() -> void:
+	suv_root = Node3D.new()
+	suv_root.name = "PlayableRescueSUV"
+	suv_root.position = car_pos
+	add_child(suv_root)
+
+	suv_body = Node3D.new()
+	suv_body.name = "SUVBody"
+	suv_root.add_child(suv_body)
+
+	var mat_car = _create_mat(Color(0.08, 0.16, 0.28), 0.24, 0.65)
+	var mat_cladding = _create_mat(Color(0.07, 0.07, 0.08), 0.72, 0.15)
+	var mat_glass = _create_mat(Color(0.14, 0.24, 0.34), 0.08, 0.15, Color.BLACK, 0.0, 0.18)
+	var mat_chrome = _create_mat(Color(0.86, 0.89, 0.94), 0.16, 0.92)
+	var mat_seat_tan = _create_mat(Color(0.32, 0.18, 0.12), 0.62)
+	var mat_hl = _create_mat(Color(1.0, 0.97, 0.86), 0.1, 0.0, Color(1.0, 0.94, 0.78), 5.5)
+	var mat_tl = _create_mat(Color(0.95, 0.12, 0.10), 0.2, 0.0, Color(1.0, 0.15, 0.12), 3.0)
+	var mat_tire = _create_mat(Color(0.055, 0.055, 0.065), 0.92)
+	var mat_dash = _create_mat(Color(0.12, 0.85, 0.58), 0.2, 0.0, Color(0.15, 0.95, 0.65), 2.5)
+
+	var floor_pan = CSGBox3D.new()
+	floor_pan.size = Vector3(1.88, 0.12, 2.70)
+	floor_pan.position = Vector3(0.0, 0.34, 0.32)
+	floor_pan.material = mat_cladding
+	suv_body.add_child(floor_pan)
+
+	var engine_bay = CSGBox3D.new()
+	engine_bay.size = Vector3(1.92, 0.66, 1.32)
+	engine_bay.position = Vector3(0.0, 0.69, -1.62)
+	engine_bay.material = mat_car
+	suv_body.add_child(engine_bay)
+
+	var hood_crest = CSGBox3D.new()
+	hood_crest.size = Vector3(1.12, 0.07, 1.18)
+	hood_crest.position = Vector3(0.0, 1.04, -1.60)
+	hood_crest.material = mat_car
+	suv_body.add_child(hood_crest)
+
+	var rear_cargo = CSGBox3D.new()
+	rear_cargo.size = Vector3(1.92, 0.70, 0.90)
+	rear_cargo.position = Vector3(0.0, 0.70, 1.79)
+	rear_cargo.material = mat_car
+	suv_body.add_child(rear_cargo)
+
+	for sx in [-1.0, 1.0]:
+		var fb = CSGBox3D.new()
+		fb.size = Vector3(0.18, 0.06, 2.35)
+		fb.position = Vector3(sx * 1.02, 0.32, 0.25)
+		fb.material = mat_chrome
+		suv_body.add_child(fb)
+
+		var rear_side = CSGBox3D.new()
+		rear_side.size = Vector3(0.08, 0.64, 1.65)
+		rear_side.position = Vector3(sx * 0.90, 0.98, 1.38)
+		rear_side.material = mat_car
+		suv_body.add_child(rear_side)
+
+		var q_win = CSGBox3D.new()
+		q_win.size = Vector3(0.04, 0.42, 0.92)
+		q_win.position = Vector3(sx * 0.90, 1.34, 1.56)
+		q_win.material = mat_glass
+		suv_body.add_child(q_win)
+
+		var rail = CSGCylinder3D.new()
+		rail.radius = 0.025
+		rail.height = 2.45
+		rail.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		rail.position = Vector3(sx * 0.84, 1.68, 0.60)
+		rail.material = mat_chrome
+		suv_body.add_child(rail)
+
+		var a_pil = CSGBox3D.new()
+		a_pil.size = Vector3(0.08, 0.64, 0.08)
+		a_pil.position = Vector3(sx * 0.86, 1.30, -0.82)
+		a_pil.rotation_degrees = Vector3(-28.0, 0.0, 0.0)
+		a_pil.material = mat_cladding
+		suv_body.add_child(a_pil)
+
+		for wz in [-1.42, 1.38]:
+			var arch = CSGBox3D.new()
+			arch.size = Vector3(0.14, 0.24, 0.88)
+			arch.position = Vector3(sx * 0.96, 0.68, wz)
+			arch.material = mat_cladding
+			suv_body.add_child(arch)
+
+	var roof = CSGBox3D.new()
+	roof.size = Vector3(1.78, 0.09, 2.80)
+	roof.position = Vector3(0.0, 1.60, 0.58)
+	roof.material = mat_car
+	suv_body.add_child(roof)
+
+	var lightbar = CSGBox3D.new()
+	lightbar.size = Vector3(1.24, 0.06, 0.05)
+	lightbar.position = Vector3(0.0, 1.68, -0.72)
+	lightbar.material = mat_hl
+	suv_body.add_child(lightbar)
+
+	var ws = CSGBox3D.new()
+	ws.size = Vector3(1.66, 0.60, 0.04)
+	ws.position = Vector3(0.0, 1.29, -0.84)
+	ws.rotation_degrees = Vector3(-28.0, 0.0, 0.0)
+	ws.material = mat_glass
+	suv_body.add_child(ws)
+
+	var rg = CSGBox3D.new()
+	rg.size = Vector3(1.56, 0.48, 0.05)
+	rg.position = Vector3(0.0, 1.32, 2.20)
+	rg.material = mat_glass
+	suv_body.add_child(rg)
+
+	var spare = CSGCylinder3D.new()
+	spare.radius = 0.34
+	spare.height = 0.22
+	spare.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	spare.position = Vector3(0.0, 0.90, 2.34)
+	spare.material = mat_tire
+	suv_body.add_child(spare)
+
+	# Dashboard + Cluster + Turning Steering Wheel
+	var dash = CSGBox3D.new()
+	dash.size = Vector3(1.76, 0.38, 0.42)
+	dash.position = Vector3(0.0, 0.78, -0.78)
+	dash.material = mat_cladding
+	suv_body.add_child(dash)
+
+	var cluster = CSGBox3D.new()
+	cluster.size = Vector3(0.38, 0.14, 0.05)
+	cluster.position = Vector3(0.44, 0.95, -0.60)
+	cluster.material = mat_dash
+	suv_body.add_child(cluster)
+
+	steering_wheel = Node3D.new()
+	steering_wheel.position = Vector3(0.44, 0.93, -0.50)
+	steering_wheel.rotation_degrees = Vector3(62.0, 0.0, 0.0)
+	suv_body.add_child(steering_wheel)
+	var s_rim = CSGCylinder3D.new()
+	s_rim.radius = 0.18
+	s_rim.height = 0.03
+	s_rim.material = mat_cladding
+	steering_wheel.add_child(s_rim)
+
+	# 2 Front Bucket Seats + Wide 3-Person Rear Bench Seat!
+	for sx in [-0.46, 0.44]:
+		var sb = CSGBox3D.new()
+		sb.size = Vector3(0.46, 0.14, 0.46)
+		sb.position = Vector3(sx, 0.54, -0.16)
+		sb.material = mat_seat_tan
+		suv_body.add_child(sb)
+
+		var s_bk = CSGBox3D.new()
+		s_bk.size = Vector3(0.44, 0.60, 0.12)
+		s_bk.position = Vector3(sx, 0.86, 0.06)
+		s_bk.rotation_degrees = Vector3(-10.0, 0.0, 0.0)
+		s_bk.material = mat_seat_tan
+		suv_body.add_child(s_bk)
+
+	var r_bench = CSGBox3D.new()
+	r_bench.size = Vector3(1.56, 0.16, 0.48)
+	r_bench.position = Vector3(0.0, 0.54, 0.86)
+	r_bench.material = mat_seat_tan
+	suv_body.add_child(r_bench)
+
+	var r_back = CSGBox3D.new()
+	r_back.size = Vector3(1.56, 0.58, 0.14)
+	r_back.position = Vector3(0.0, 0.84, 1.10)
+	r_back.material = mat_seat_tan
+	suv_body.add_child(r_back)
+
+	# Hinged Framed Glass Front Doors
+	door_l_pivot = Node3D.new()
+	door_l_pivot.position = Vector3(-0.94, 0.36, -0.78)
+	suv_body.add_child(door_l_pivot)
+	_populate_car_door(door_l_pivot, -1.0, mat_car, mat_cladding, mat_glass, mat_chrome)
+
+	door_r_pivot = Node3D.new()
+	door_r_pivot.position = Vector3(0.94, 0.36, -0.78)
+	suv_body.add_child(door_r_pivot)
+	_populate_car_door(door_r_pivot, 1.0, mat_car, mat_cladding, mat_glass, mat_chrome)
+
+	# Bumpers, Grille & Bright Headlights + Tail Lights
+	var grille = CSGBox3D.new()
+	grille.size = Vector3(1.16, 0.32, 0.08)
+	grille.position = Vector3(0.0, 0.78, -2.28)
+	grille.material = mat_cladding
+	suv_body.add_child(grille)
+
+	for bx in [-0.74, 0.74]:
+		var hl = CSGBox3D.new()
+		hl.size = Vector3(0.32, 0.18, 0.08)
+		hl.position = Vector3(bx, 0.80, -2.28)
+		hl.material = mat_hl
+		suv_body.add_child(hl)
+
+		var spot = SpotLight3D.new()
+		spot.light_color = Color(0.98, 0.98, 1.0)
+		spot.light_energy = 12.0
+		spot.spot_range = 62.0
+		spot.spot_angle = 38.0
+		spot.position = Vector3(bx, 0.82, -2.35)
+		spot.rotation_degrees = Vector3(-4.0, 0.0, 0.0)
+		suv_body.add_child(spot)
+
+		var tl = CSGBox3D.new()
+		tl.size = Vector3(0.34, 0.16, 0.08)
+		tl.position = Vector3(bx, 0.86, 2.24)
+		tl.material = mat_tl
+		suv_body.add_child(tl)
+
+	var dome = OmniLight3D.new()
+	dome.light_color = Color(1.0, 0.88, 0.65)
+	dome.light_energy = 1.35
+	dome.omni_range = 4.6
+	dome.position = Vector3(0.0, 1.44, 0.25)
+	suv_body.add_child(dome)
+
+	# 4 Alloy Wheels
+	for wx in [-0.94, 0.94]:
+		for wz in [-1.42, 1.38]:
+			var w = MeshInstance3D.new()
+			var cyl = CylinderMesh.new()
+			cyl.top_radius = 0.37
+			cyl.bottom_radius = 0.37
+			cyl.height = 0.24
+			w.mesh = cyl
+			w.position = Vector3(wx, 0.37, wz)
+			w.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+			w.material_override = mat_tire
+			suv_root.add_child(w)
+			var rim = CSGCylinder3D.new()
+			rim.radius = 0.22
+			rim.height = 0.26
+			rim.material = mat_chrome
+			w.add_child(rim)
+			wheel_meshes.append(w)
+
+	# --- SEATED ALL 5 FRIENDS INSIDE SUV CABIN (Hidden until boarding!) ---
+	# 1. Protagonist (Driver Seat +0.44)
+	seat_player = _build_person_model("player", true, true)
+	seat_player.scale = Vector3(0.88, 0.88, 0.88)
+	seat_player.position = Vector3(0.44, 0.18, -0.16)
+	seat_player.rotation.y = PI
+	seat_player.visible = false
+	suv_body.add_child(seat_player)
+
+	# 2. Daksh (Front Passenger Seat -0.46)
+	seat_daksh = _build_person_model("daksh", true, false)
+	seat_daksh.scale = Vector3(0.88, 0.88, 0.88)
+	seat_daksh.position = Vector3(-0.46, 0.18, -0.16)
+	seat_daksh.rotation.y = PI
+	seat_daksh.visible = false
+	suv_body.add_child(seat_daksh)
+
+	# 3-5. Sahil (-0.50), Aashutosh (0.0), Shivam (+0.50) seated cleanly on Rear Bench!
+	seat_sahil = _build_person_model("sahil", true, false)
+	seat_sahil.scale = Vector3(0.86, 0.86, 0.86)
+	seat_sahil.position = Vector3(-0.50, 0.18, 0.84)
+	seat_sahil.rotation.y = PI
+	seat_sahil.visible = false
+	suv_body.add_child(seat_sahil)
+
+	seat_aashu = _build_person_model("aashu", true, false)
+	seat_aashu.scale = Vector3(0.86, 0.86, 0.86)
+	seat_aashu.position = Vector3(0.0, 0.18, 0.84)
+	seat_aashu.rotation.y = PI
+	seat_aashu.visible = false
+	suv_body.add_child(seat_aashu)
+
+	seat_shivam = _build_person_model("shivam", true, false)
+	seat_shivam.scale = Vector3(0.86, 0.86, 0.86)
+	seat_shivam.position = Vector3(0.50, 0.18, 0.84)
+	seat_shivam.rotation.y = PI
+	seat_shivam.visible = false
+	suv_body.add_child(seat_shivam)
+
+	# Camera rig parented cleanly to SUV
+	cam_pivot = Node3D.new()
+	cam_pivot.name = "CameraPivot"
+	cam_pivot.position = Vector3(0.44, 1.24, -0.14)
+	suv_body.add_child(cam_pivot)
+
+	cam = Camera3D.new()
+	cam.current = true
+	cam.fov = 74.0
+	cam_pivot.add_child(cam)
+
+func _populate_car_door(pivot: Node3D, side_sign: float, mat_car: Material, mat_trim: Material, mat_glass: Material, mat_chrome: Material) -> void:
+	var d_len = 1.30
+	var cz = d_len * 0.5
+	var low = CSGBox3D.new()
+	low.size = Vector3(0.07, 0.64, d_len)
+	low.position = Vector3(0.0, 0.34, cz)
+	low.material = mat_car
+	pivot.add_child(low)
+
+	var top_rail = CSGBox3D.new()
+	top_rail.size = Vector3(0.06, 0.06, d_len - 0.10)
+	top_rail.position = Vector3(0.0, 1.18, cz + 0.04)
+	top_rail.material = mat_trim
+	pivot.add_child(top_rail)
+
+	var stile = CSGBox3D.new()
+	stile.size = Vector3(0.06, 0.54, 0.07)
+	stile.position = Vector3(0.0, 0.92, d_len - 0.04)
+	stile.material = mat_trim
+	pivot.add_child(stile)
+
+	var glass = CSGBox3D.new()
+	glass.size = Vector3(0.025, 0.50, d_len - 0.16)
+	glass.position = Vector3(0.0, 0.92, cz + 0.02)
+	glass.material = mat_glass
+	pivot.add_child(glass)
+
+	var h = CSGBox3D.new()
+	h.size = Vector3(0.05, 0.045, 0.16)
+	h.position = Vector3(side_sign * 0.045, 0.54, d_len - 0.22)
+	h.material = mat_chrome
+	pivot.add_child(h)
+
+	var mirror = CSGBox3D.new()
+	mirror.size = Vector3(0.14, 0.11, 0.08)
+	mirror.position = Vector3(side_sign * 0.15, 0.74, 0.16)
+	mirror.material = mat_car
+	pivot.add_child(mirror)
+
+func _build_outside_cast() -> void:
+	var specs = [
+		["player", Vector3(1.65, 0.0, -0.20), -1.3],
+		["daksh",  Vector3(-1.55, 0.0, -0.20), 1.3],
+		["sahil",  Vector3(-1.65, 0.0,  0.65), 1.4],
+		["aashu",  Vector3(-1.60, 0.0,  1.30), 1.5],
+		["shivam", Vector3(1.65, 0.0,  0.65), -1.4]
+	]
+	for sp in specs:
+		var m = _build_person_model(sp[0], false, false)
+		m.position = sp[1]
+		m.rotation.y = sp[2]
+		add_child(m)
+		out_friends.append(m)
+
+func _build_person_model(who: String, seated: bool, is_driver: bool) -> Node3D:
+	var root = Node3D.new()
+	var mat_skin = _create_mat(Color(0.84, 0.66, 0.52), 0.72)
+	var mat_dark = _create_mat(Color(0.08, 0.08, 0.10), 0.85)
+	var mat_shoe = _create_mat(Color(0.14, 0.14, 0.16), 0.75)
+
+	var mat_shirt: StandardMaterial3D
+	var mat_pants: StandardMaterial3D
+	var mat_hair: StandardMaterial3D
+	if who == "sahil":
+		mat_shirt = StandardMaterial3D.new()
+		mat_shirt.albedo_color = Color(0.96, 0.96, 0.96)
+		if tex_sahil_shirt:
+			mat_shirt.albedo_texture = tex_sahil_shirt
+			mat_shirt.uv1_scale = Vector3(2.5, 2.5, 2.5)
+		mat_pants = _create_mat(Color(0.40, 0.44, 0.48), 0.82)
+		mat_hair = _create_mat(Color(0.09, 0.08, 0.07), 0.85)
+	elif who == "aashu":
+		mat_shirt = _create_mat(Color(0.46, 0.36, 0.24), 0.70)
+		mat_pants = _create_mat(Color(0.18, 0.24, 0.35), 0.82)
+		mat_hair = _create_mat(Color(0.13, 0.10, 0.08), 0.85)
+	elif who == "daksh":
+		mat_shirt = _create_mat(Color(0.10, 0.44, 0.38), 0.68)
+		mat_pants = _create_mat(Color(0.12, 0.13, 0.16), 0.82)
+		mat_hair = _create_mat(Color(0.08, 0.07, 0.06), 0.82)
+	elif who == "shivam":
+		mat_shirt = _create_mat(Color(0.56, 0.16, 0.18), 0.70)
+		mat_pants = _create_mat(Color(0.20, 0.22, 0.26), 0.84)
+		mat_hair = _create_mat(Color(0.10, 0.09, 0.08), 0.85)
+	else:
+		mat_shirt = _create_mat(Color(0.16, 0.42, 0.48), 0.70)
+		mat_pants = _create_mat(Color(0.15, 0.16, 0.20), 0.82)
+		mat_hair = _create_mat(Color(0.09, 0.08, 0.07), 0.85)
+
+	var body = Node3D.new()
+	body.name = "Body"
+	root.add_child(body)
+
+	var hip_off: float = -0.34 if seated else 0.0
+
+	var head = CSGBox3D.new()
+	head.size = Vector3(0.26, 0.28, 0.26)
+	head.position = Vector3(0.0, 1.54 + hip_off, 0.02 if seated else 0.0)
+	head.material = mat_skin
+	body.add_child(head)
+
+	for ex in [-0.058, 0.058]:
+		var eye = CSGBox3D.new()
+		eye.size = Vector3(0.04, 0.03, 0.015)
+		eye.position = Vector3(ex, 0.02, 0.132)
+		eye.material = mat_dark
+		head.add_child(eye)
+
+	var hair = CSGBox3D.new()
+	hair.size = Vector3(0.29, 0.11, 0.29)
+	hair.position = Vector3(0.0, 1.69 + hip_off, 0.02 if seated else 0.0)
+	hair.material = mat_hair
+	body.add_child(hair)
+
+	var torso = CSGBox3D.new()
+	torso.size = Vector3(0.42, 0.56, 0.24)
+	torso.position = Vector3(0.0, 1.10 + hip_off, 0.02 if seated else 0.0)
+	torso.material = mat_shirt
+	body.add_child(torso)
+
+	var arm_l_pivot = Node3D.new()
+	arm_l_pivot.name = "ArmL_Pivot"
+	arm_l_pivot.position = Vector3(-0.27, 1.33 + hip_off, 0.0)
+	body.add_child(arm_l_pivot)
+	var al = CSGBox3D.new()
+	al.size = Vector3(0.12, 0.48, 0.12); al.position = Vector3(0.0, -0.24, 0.0); al.material = mat_shirt
+	arm_l_pivot.add_child(al)
+
+	var arm_r_pivot = Node3D.new()
+	arm_r_pivot.name = "ArmR_Pivot"
+	arm_r_pivot.position = Vector3(0.27, 1.33 + hip_off, 0.0)
+	body.add_child(arm_r_pivot)
+	var ar = CSGBox3D.new()
+	ar.size = Vector3(0.12, 0.48, 0.12); ar.position = Vector3(0.0, -0.24, 0.0); ar.material = mat_shirt
+	arm_r_pivot.add_child(ar)
+
+	if seated:
+		var arm_ang = -1.08 if is_driver else -0.58
+		arm_l_pivot.rotation.x = arm_ang
+		arm_r_pivot.rotation.x = arm_ang
+		for lx in [-0.11, 0.11]:
+			var thigh = CSGBox3D.new()
+			thigh.size = Vector3(0.145, 0.135, 0.40); thigh.position = Vector3(lx, 0.50, 0.18); thigh.material = mat_pants
+			body.add_child(thigh)
+			var shin = CSGBox3D.new()
+			shin.size = Vector3(0.135, 0.41, 0.14); shin.position = Vector3(lx, 0.27, 0.34); shin.material = mat_pants
+			body.add_child(shin)
+			var shoe = CSGBox3D.new()
+			shoe.size = Vector3(0.155, 0.095, 0.23); shoe.position = Vector3(lx, 0.048, 0.38); shoe.material = mat_shoe
+			body.add_child(shoe)
+	else:
+		for si in [[-0.12, "LegL_Pivot"], [0.12, "LegR_Pivot"]]:
+			var lp = Node3D.new(); lp.name = si[1]; lp.position = Vector3(si[0], 0.80, 0.0)
+			body.add_child(lp)
+			var leg = CSGBox3D.new(); leg.size = Vector3(0.15, 0.70, 0.16); leg.position = Vector3(0.0, -0.35, 0.0); leg.material = mat_pants
+			lp.add_child(leg)
+			var shoe = CSGBox3D.new(); shoe.size = Vector3(0.17, 0.10, 0.24); shoe.position = Vector3(0.0, -0.73, 0.04); shoe.material = mat_shoe
+			lp.add_child(shoe)
+
+	return root
+
+func _animate_limbs(model: Node3D, t: float, moving: bool) -> void:
+	if not model: return
+	var body = model.get_node_or_null("Body")
+	var ll = model.get_node_or_null("Body/LegL_Pivot")
+	var rl = model.get_node_or_null("Body/LegR_Pivot")
+	var la = model.get_node_or_null("Body/ArmL_Pivot")
+	var ra = model.get_node_or_null("Body/ArmR_Pivot")
+	if not ll: return
+	if moving:
+		var ang = sin(t * 7.5) * 0.42
+		if body: body.position.y = abs(sin(t * 7.5)) * 0.03
+		ll.rotation.x = ang; rl.rotation.x = -ang
+		if la: la.rotation.x = -ang * 0.75
+		if ra: ra.rotation.x = ang * 0.75
+	else:
+		if body: body.position.y = lerpf(body.position.y, 0.0, 0.2)
+		ll.rotation.x = lerpf(ll.rotation.x, 0.0, 0.2); rl.rotation.x = lerpf(rl.rotation.x, 0.0, 0.2)
+		if la: la.rotation.x = lerpf(la.rotation.x, 0.0, 0.2)
+		if ra: ra.rotation.x = lerpf(ra.rotation.x, 0.0, 0.2)
+
+func _make_friend_avatar_tex(border_col: Color, shirt_col: Color, has_glasses: bool) -> ImageTexture:
+	var sz = 96
+	var img = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.0, 0.0, 0.0, 0.0))
+	var center = Vector2(48.0, 48.0)
+	for y in range(sz):
+		for x in range(sz):
+			var d = Vector2(x, y).distance_to(center)
+			if d <= 46.0 and d >= 41.5:
+				img.set_pixel(x, y, border_col)
+			elif d < 41.5:
+				var col = Color(0.10, 0.08, 0.09, 1.0)
+				if y > 62 and absf(x - 48.0) < (y - 44.0) * 1.15:
+					col = shirt_col
+				var hd = Vector2((x - 48.0) / 14.0, (y - 42.0) / 17.0).length()
+				if hd <= 1.0:
+					col = Color(0.84, 0.66, 0.52, 1.0)
+					if y < 32 or (y < 38 and absf(x - 48.0) > 10.5): col = Color(0.10, 0.09, 0.08)
+					if y >= 40 and y <= 43 and (absf(x - 42.0) < 2.2 or absf(x - 54.0) < 2.2): col = Color(0.08, 0.08, 0.10)
+					if y >= 50 and y <= 52 and absf(x - 48.0) < 5.0: col = Color(0.65, 0.36, 0.34)
+					if has_glasses and y >= 39 and y <= 45 and ((absf(x - 42.0) < 5.0 and absf(x - 42.0) > 3.2) or (absf(x - 54.0) < 5.0 and absf(x - 54.0) > 3.2)):
+						col = Color(0.15, 0.15, 0.18)
+				img.set_pixel(x, y, col)
+	return ImageTexture.create_from_image(img)
+
+# ==============================================================
+# 4. HAUNTED BHANGARH HUD, TIME-SKIP CARD & END CARD
+# ==============================================================
+func _h_style(variant: String, radius: int = 10, border_w: int = 2) -> StyleBox:
+	if CheckpointManager and CheckpointManager.has_method("make_horror_panel"):
+		return CheckpointManager.make_horror_panel(variant, radius, border_w)
+	var s = StyleBoxFlat.new()
+	s.bg_color = Color(0.08, 0.04, 0.04, 0.94)
+	s.border_color = Color(0.84, 0.58, 0.24, 0.95)
+	s.border_width_left = border_w; s.border_width_top = border_w
+	s.border_width_right = border_w; s.border_width_bottom = border_w
+	s.corner_radius_top_left = radius; s.corner_radius_top_right = radius
+	s.corner_radius_bottom_right = radius; s.corner_radius_bottom_left = radius
+	return s
+
+func _build_ui() -> void:
+	ui_root = CanvasLayer.new()
+	ui_root.name = "BhangarhDriveHUD"
+	ui_root.layer = 110
+	add_child(ui_root)
+
+	var vig_tex = load("res://textures/vignette.png")
+	if vig_tex:
+		var vig = TextureRect.new()
+		vig.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vig.texture = vig_tex
+		vig.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		vig.stretch_mode = TextureRect.STRETCH_SCALE
+		vig.modulate = Color(1.0, 1.0, 1.0, 0.58)
+		ui_root.add_child(vig)
+
+	mission_banner = PanelContainer.new()
+	mission_banner.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	mission_banner.offset_left = 16; mission_banner.offset_top = 10
+	mission_banner.offset_right = 530; mission_banner.offset_bottom = 64
+	mission_banner.add_theme_stylebox_override("panel", _h_style("obsidian", 10, 2))
+	ui_root.add_child(mission_banner)
+
+	var b_hb = HBoxContainer.new()
+	b_hb.add_theme_constant_override("separation", 10)
+	mission_banner.add_child(b_hb)
+
+	banner_label = Label.new()
+	banner_label.text = "🚗 पाँचों दोस्त SUV में बैठ रहे हैं..."
+	banner_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	banner_label.add_theme_font_size_override("font_size", 14)
+	banner_label.add_theme_color_override("font_color", Color(0.98, 0.86, 0.56))
+	b_hb.add_child(banner_label)
+
+	speed_label = Label.new()
+	speed_label.text = "🚗 0 KM/H"
+	speed_label.add_theme_font_size_override("font_size", 14)
+	speed_label.add_theme_color_override("font_color", Color(1.0, 0.52, 0.28))
+	b_hb.add_child(speed_label)
+
+	var tools_hb = HBoxContainer.new()
+	tools_hb.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	tools_hb.offset_left = 16; tools_hb.offset_top = 70
+	tools_hb.offset_right = 340; tools_hb.offset_bottom = 106
+	tools_hb.add_theme_constant_override("separation", 8)
+	ui_root.add_child(tools_hb)
+
+	view_btn = Button.new()
+	view_btn.text = "👁️ POV [V]"
+	view_btn.focus_mode = Control.FOCUS_NONE
+	view_btn.add_theme_font_size_override("font_size", 12)
+	view_btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 8, 2))
+	view_btn.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
+	view_btn.pressed.connect(_toggle_camera_pov)
+	tools_hb.add_child(view_btn)
+
+	skip_btn = Button.new()
+	skip_btn.text = "⏭️ SKIP DRIVE"
+	skip_btn.focus_mode = Control.FOCUS_NONE
+	skip_btn.visible = false
+	skip_btn.add_theme_font_size_override("font_size", 12)
+	skip_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 8, 2))
+	skip_btn.add_theme_color_override("font_color", Color(1.0, 0.92, 0.82))
+	skip_btn.pressed.connect(_trigger_5hr_time_skip)
+	tools_hb.add_child(skip_btn)
+
+	toast_panel = PanelContainer.new()
+	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_panel.offset_left = -310; toast_panel.offset_top = 74
+	toast_panel.offset_right = 310; toast_panel.offset_bottom = 128
+	toast_panel.visible = false
+	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_panel.add_theme_stylebox_override("panel", _h_style("gold_plaque", 10, 2))
+	ui_root.add_child(toast_panel)
+
+	toast_label = Label.new()
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	toast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast_label.add_theme_font_size_override("font_size", 15)
+	toast_label.add_theme_color_override("font_color", Color(1.0, 0.92, 0.72))
+	toast_panel.add_child(toast_label)
+
+	subtitle_panel = PanelContainer.new()
+	subtitle_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	subtitle_panel.offset_left = 48; subtitle_panel.offset_top = -156
+	subtitle_panel.offset_right = -48; subtitle_panel.offset_bottom = -18
+	subtitle_panel.visible = false
+	subtitle_panel.add_theme_stylebox_override("panel", _h_style("parchment_tex", 12, 2))
+	subtitle_panel.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+			_advance_dialogue()
+		elif ev is InputEventScreenTouch and ev.pressed:
+			_advance_dialogue()
+	)
+	ui_root.add_child(subtitle_panel)
+
+	var sub_hb = HBoxContainer.new()
+	sub_hb.add_theme_constant_override("separation", 16)
+	subtitle_panel.add_child(sub_hb)
+
+	avatar_rect = TextureRect.new()
+	avatar_rect.custom_minimum_size = Vector2(88, 88)
+	avatar_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	avatar_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	sub_hb.add_child(avatar_rect)
+
+	var sub_vb = VBoxContainer.new()
+	sub_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sub_vb.add_theme_constant_override("separation", 4)
+	sub_hb.add_child(sub_vb)
+
+	speaker_label = Label.new()
+	speaker_label.add_theme_font_size_override("font_size", 16)
+	sub_vb.add_child(speaker_label)
+
+	dialogue_label = Label.new()
+	dialogue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	dialogue_label.add_theme_font_size_override("font_size", 18)
+	dialogue_label.add_theme_color_override("font_color", Color(0.98, 0.94, 0.88))
+	sub_vb.add_child(dialogue_label)
+
+	advance_tip = Label.new()
+	advance_tip.text = "▶ [TAP / CLICK / SPACE TO CONTINUE]"
+	advance_tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	advance_tip.add_theme_font_size_override("font_size", 12)
+	advance_tip.add_theme_color_override("font_color", Color(0.96, 0.78, 0.42))
+	sub_vb.add_child(advance_tip)
+
+	# Fullscreen Fade & Dramatic "5 HOURS LATER" Time-Skip Title Overlay
+	fade_overlay = ColorRect.new()
+	fade_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade_overlay.color = Color(0.02, 0.01, 0.015, 0.0)
+	fade_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ui_root.add_child(fade_overlay)
+
+	time_skip_card = PanelContainer.new()
+	time_skip_card.set_anchors_preset(Control.PRESET_CENTER)
+	time_skip_card.offset_left = -330; time_skip_card.offset_top = -120
+	time_skip_card.offset_right = 330; time_skip_card.offset_bottom = 120
+	time_skip_card.visible = false
+	time_skip_card.modulate.a = 0.0
+	time_skip_card.add_theme_stylebox_override("panel", _h_style("parchment_tex", 16, 3))
+	ui_root.add_child(time_skip_card)
+
+	var ts_vb = VBoxContainer.new()
+	ts_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	ts_vb.add_theme_constant_override("separation", 10)
+	time_skip_card.add_child(ts_vb)
+
+	time_skip_title = Label.new()
+	time_skip_title.text = "⏳  5 HOURS LATER..."
+	time_skip_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	time_skip_title.add_theme_font_size_override("font_size", 42)
+	time_skip_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
+	time_skip_title.add_theme_color_override("font_outline_color", Color(0.08, 0.01, 0.01, 1.0))
+	time_skip_title.add_theme_constant_override("outline_size", 6)
+	ts_vb.add_child(time_skip_title)
+
+	time_skip_sub = Label.new()
+	time_skip_sub.text = "पाँच घंटे बाद — भानगढ़ किले के बेहद करीब!"
+	time_skip_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	time_skip_sub.add_theme_font_size_override("font_size", 18)
+	time_skip_sub.add_theme_color_override("font_color", Color(0.98, 0.72, 0.44))
+	ts_vb.add_child(time_skip_sub)
+
+	end_card = PanelContainer.new()
+	end_card.set_anchors_preset(Control.PRESET_CENTER)
+	end_card.offset_left = -335; end_card.offset_top = -175
+	end_card.offset_right = 335; end_card.offset_bottom = 175
+	end_card.visible = false
+	end_card.add_theme_stylebox_override("panel", _h_style("parchment_tex", 14, 3))
+	ui_root.add_child(end_card)
+
+	var ec_vb = VBoxContainer.new()
+	ec_vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	ec_vb.add_theme_constant_override("separation", 14)
+	end_card.add_child(ec_vb)
+
+	var ec_title = Label.new()
+	ec_title.text = "🔱 5 HOURS LATER — भानगढ़ की सीमा पर पहुँचे!"
+	ec_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ec_title.add_theme_font_size_override("font_size", 20)
+	ec_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
+	ec_vb.add_child(ec_title)
+
+	var ec_desc = Label.new()
+	ec_desc.text = "पाँच घंटे जंगल और पहाड़ी रास्तों में गाड़ी चलाने के बाद\nपाँचों दोस्त भानगढ़ किले के ठीक बाहर पहुँच चुके हैं!\nअब आगे क्या होगा — किले के अंदर कृपाल कहाँ है?!"
+	ec_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ec_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ec_desc.add_theme_font_size_override("font_size", 15)
+	ec_desc.add_theme_color_override("font_color", Color(0.96, 0.90, 0.82))
+	ec_vb.add_child(ec_desc)
+
+	var ec_btns = HBoxContainer.new()
+	ec_btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	ec_btns.add_theme_constant_override("separation", 16)
+	ec_vb.add_child(ec_btns)
+
+	var replay_btn = Button.new()
+	replay_btn.text = "🔄 REPLAY DRIVE"
+	replay_btn.custom_minimum_size = Vector2(215, 48)
+	replay_btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 10, 2))
+	replay_btn.add_theme_color_override("font_color", Color(0.98, 0.88, 0.62))
+	replay_btn.pressed.connect(func(): get_tree().reload_current_scene())
+	ec_btns.add_child(replay_btn)
+
+	var menu_btn = Button.new()
+	menu_btn.text = "🏛️ STORY CHECKPOINTS"
+	menu_btn.custom_minimum_size = Vector2(245, 48)
+	menu_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 10, 2))
+	menu_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.86))
+	menu_btn.pressed.connect(func():
+		if CheckpointManager: CheckpointManager.open_menu()
+	)
+	ec_btns.add_child(menu_btn)
+
+# ==============================================================
+# 5. STORY SEQUENCE: BOARDING -> PLAYABLE DRIVE -> 5 HOURS LATER
+# ==============================================================
+func _apply_camera_pov() -> void:
+	if is_cockpit_pov:
+		# Driver Eyes POV inside cabin (sees steering wheel, dash, windshield & Daksh beside!)
+		cam_pivot.position = Vector3(0.44, 1.24, -0.14)
+		cam.position = Vector3.ZERO
+	else:
+		# Classic 3rd-Person Chase SUV Driving Cam
+		cam_pivot.position = Vector3(0.0, 1.95, 0.6)
+		cam.position = Vector3(0.0, 0.55, 5.2)
+
+func _start_boarding_sequence() -> void:
+	current_phase = Phase.BOARD_CAR
+	is_cockpit_pov = false
+	cam_pivot.position = Vector3(0.0, 1.75, 0.0)
+	cam.position = Vector3(-2.6, 0.65, 4.4)
+	cam_pivot.rotation = Vector3(-0.14, -0.45, 0.0)
+
+	_run_dialogue_sequence([
+		{
+			"speaker": "😎 दक्ष (DAKSH) — [गाड़ी के दरवाज़े खोलते हुए]",
+			"avatar": tex_avatar_daksh,
+			"color": Color(0.28, 0.95, 0.72),
+			"voice": "bd_board_daksh",
+			"text": "\"चलो भाई, बस के यात्री भी निकल गए! अब हम पांचों गाड़ी में बैठते हैं—और तू ड्राइव संभाल ले, भानगढ़ की तरफ चलते हैं!\""
+		}
+	], _animate_all_five_boarding)
+
+func _animate_all_five_boarding() -> void:
+	if audio_door_open and audio_door_open.stream: audio_door_open.play()
+	var tw_d = create_tween()
+	tw_d.set_parallel(true)
+	tw_d.tween_property(door_l_pivot, "rotation_degrees:y", -66.0, 0.6)
+	tw_d.tween_property(door_r_pivot, "rotation_degrees:y", 66.0, 0.6)
+	await tw_d.finished
+
+	# Walk all 5 friends smoothly into SUV doorways!
+	standing_walking = true
+	var tw_w = create_tween()
+	tw_w.set_parallel(true)
+	var goals = [
+		Vector3(1.12, 0.0, -0.16),  # player -> right driver door
+		Vector3(-1.12, 0.0, -0.16), # daksh -> left passenger door
+		Vector3(-1.12, 0.0, 0.60),  # sahil -> rear left
+		Vector3(-1.12, 0.0, 0.72),  # aashu -> rear center
+		Vector3(1.12, 0.0, 0.60)    # shivam -> rear right
+	]
+	for idx in range(out_friends.size()):
+		tw_w.tween_property(out_friends[idx], "position", goals[idx], 0.95)
+	await tw_w.finished
+	standing_walking = false
+
+	for f in out_friends:
+		f.visible = false
+	for s in [seat_player, seat_daksh, seat_sahil, seat_aashu, seat_shivam]:
+		s.visible = true
+
+	if audio_door_close and audio_door_close.stream: audio_door_close.play()
+	var tw_c = create_tween()
+	tw_c.set_parallel(true)
+	tw_c.tween_property(door_l_pivot, "rotation_degrees:y", 0.0, 0.5)
+	tw_c.tween_property(door_r_pivot, "rotation_degrees:y", 0.0, 0.5)
+	await tw_c.finished
+
+	if audio_engine_start and audio_engine_start.stream: audio_engine_start.play()
+	await get_tree().create_timer(0.65).timeout
+	if audio_engine and audio_engine.stream: audio_engine.play()
+
+	# Switch into Playable Driver Control!
+	current_phase = Phase.PLAYABLE_DRIVE
+	is_cockpit_pov = true
+	look_yaw_off = 0.0
+	look_pitch_off = -0.04
+	_apply_camera_pov()
+	skip_btn.visible = true
+	if CheckpointManager:
+		CheckpointManager.set_control_mode("vehicle")
+		CheckpointManager.set_controls_suppressed(false)
+
+	banner_label.text = "🚗 खुद ड्राइव करें: भानगढ़ हाईवे ([W/GAS] चलाएँ | [A/D] मोड़ें)"
+	_show_toast("🚗 अब आप गाड़ी चला रहे हैं! [W / GAS] से रफ़्तार दें और [V] से अंदर/बाहर का व्यू बदलें!", 5.0)
+
+func _trigger_5hr_time_skip() -> void:
+	if current_phase != Phase.PLAYABLE_DRIVE:
+		return
+	current_phase = Phase.TIME_SKIP_5HR
+	skip_btn.visible = false
+	if subtitle_panel: subtitle_panel.visible = false
+	if CheckpointManager:
+		CheckpointManager.set_controls_suppressed(true)
+
+	# Fade smoothly to dark obsidian & trigger booming "5 HOURS LATER" title card
+	var tw_f = create_tween()
+	tw_f.tween_property(fade_overlay, "color:a", 1.0, 1.0)
+	if audio_engine:
+		var tw_a = create_tween()
+		tw_a.tween_property(audio_engine, "volume_db", -28.0, 1.0)
+	await tw_f.finished
+
+	if audio_boom and audio_boom.stream: audio_boom.play()
+	_play_voice("bd_5hr_later")
+	time_skip_card.visible = true
+	var tw_ts = create_tween()
+	tw_ts.tween_property(time_skip_card, "modulate:a", 1.0, 0.7)
+	await get_tree().create_timer(3.2).timeout
+
+	var tw_ts_out = create_tween()
+	tw_ts_out.tween_property(time_skip_card, "modulate:a", 0.0, 0.6)
+	await tw_ts_out.finished
+	time_skip_card.visible = false
+
+	# Teleport SUV near haunted Aravalli Bhangarh Warning Signboard -> reveal morning/pre-dawn mist arrival!
+	car_pos = Vector3(_road_center_x(ARRIVAL_Z), 0.0, ARRIVAL_Z)
+	car_yaw = 0.0
+	car_speed = 0.0
+	suv_root.position = car_pos
+	suv_root.rotation.y = 0.0
+	is_cockpit_pov = false
+	_apply_camera_pov()
+	cam_pivot.rotation = Vector3(-0.08, 0.16, 0.0)
+	cam.position = Vector3(1.1, 0.35, 4.6)
+
+	if audio_engine: audio_engine.stop()
+	var tw_in = create_tween()
+	tw_in.tween_property(fade_overlay, "color:a", 0.0, 1.1)
+	await tw_in.finished
+
+	banner_label.text = "🔱 5 HOURS LATER — भानगढ़ किले की सीमा!"
+	speed_label.text = "📍 BHANGARH 1 KM"
+	await get_tree().create_timer(1.6).timeout
+
+	current_phase = Phase.MISSION_COMPLETE
+	end_card.visible = true
+
+# ==============================================================
+# 6. DIALOGUE, INPUT & DRIVING PHYSICS LOOP
+# ==============================================================
+func _run_dialogue_sequence(lines: Array[Dictionary], on_done: Callable) -> void:
+	active_dialogues = lines
+	dialogue_idx = 0
+	dialogue_done_callback = on_done
+	_show_current_dialogue()
+
+func _show_current_dialogue() -> void:
+	if dialogue_idx >= active_dialogues.size():
+		if subtitle_panel: subtitle_panel.visible = false
+		if audio_voice: audio_voice.stop()
+		can_advance_dialogue = false
+		if dialogue_done_callback.is_valid():
+			dialogue_done_callback.call()
+		return
+	can_advance_dialogue = false
+	var d = active_dialogues[dialogue_idx]
+	subtitle_panel.visible = true
+	speaker_label.text = d["speaker"]
+	speaker_label.add_theme_color_override("font_color", d["color"])
+	dialogue_label.text = d["text"]
+	avatar_rect.texture = d["avatar"]
+	if d.get("voice", "") != "":
+		_play_voice(d["voice"])
+	else:
+		_play_click(1.05)
+	await get_tree().create_timer(0.35).timeout
+	can_advance_dialogue = true
+
+func _advance_dialogue() -> void:
+	if not can_advance_dialogue: return
+	dialogue_idx += 1
+	_show_current_dialogue()
+
+func _show_toast(msg: String, duration: float = 3.5) -> void:
+	if not toast_panel or not toast_label: return
+	toast_label.text = msg
+	toast_panel.visible = true
+	toast_timer = duration
+
+func _toggle_camera_pov() -> void:
+	if current_phase != Phase.PLAYABLE_DRIVE: return
+	is_cockpit_pov = not is_cockpit_pov
+	_apply_camera_pov()
+
+func _input(event: InputEvent) -> void:
+	if subtitle_panel and subtitle_panel.visible and can_advance_dialogue:
+		if event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_SPACE, KEY_ENTER]:
+			_advance_dialogue()
+			get_viewport().set_input_as_handled()
+			return
+
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_V:
+		_toggle_camera_pov()
+
+	if current_phase == Phase.PLAYABLE_DRIVE:
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed and event.position.y > 110 and event.position.y < 520:
+				is_dragging_look = true
+			elif not event.pressed:
+				is_dragging_look = false
+		elif event is InputEventMouseMotion and is_dragging_look:
+			look_yaw_off = clampf(look_yaw_off - event.relative.x * 0.0045, -1.35, 1.35)
+			look_pitch_off = clampf(look_pitch_off - event.relative.y * 0.0035, -0.35, 0.25)
+		elif event is InputEventScreenTouch:
+			if event.pressed and drag_touch_id == -1 and event.position.x > 290 and event.position.x < 940 and event.position.y > 110:
+				drag_touch_id = event.index
+			elif not event.pressed and event.index == drag_touch_id:
+				drag_touch_id = -1
+		elif event is InputEventScreenDrag and event.index == drag_touch_id:
+			look_yaw_off = clampf(look_yaw_off - event.relative.x * 0.0055, -1.35, 1.35)
+			look_pitch_off = clampf(look_pitch_off - event.relative.y * 0.004, -0.35, 0.25)
+
+func _process(delta: float) -> void:
+	anim_time += delta
+
+	if toast_timer > 0.0:
+		toast_timer -= delta
+		if toast_timer <= 0.0 and toast_panel:
+			toast_panel.visible = false
+
+	if standing_walking:
+		for i in range(out_friends.size()):
+			_animate_limbs(out_friends[i], anim_time + float(i) * 0.25, true)
+
+	if current_phase == Phase.PLAYABLE_DRIVE:
+		var throttle: float = 0.0
+		if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or Input.is_action_pressed("move_forward") or Input.is_action_pressed("ui_up"):
+			throttle += 1.0
+		if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or Input.is_action_pressed("move_backward") or Input.is_action_pressed("ui_down"):
+			throttle -= 1.0
+
+		var st_raw: float = 0.0
+		if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or Input.is_action_pressed("move_left") or Input.is_action_pressed("ui_left"):
+			st_raw += 1.0
+		if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or Input.is_action_pressed("move_right") or Input.is_action_pressed("ui_right"):
+			st_raw -= 1.0
+
+		steer_input = lerpf(steer_input, st_raw, delta * 8.0)
+
+		if throttle > 0.05:
+			car_speed = minf(DRIVE_MAX_SPEED, car_speed + DRIVE_ACCEL * throttle * delta)
+		elif throttle < -0.05:
+			car_speed = maxf(-6.0, car_speed + DRIVE_BRAKE * throttle * delta)
+		else:
+			car_speed = lerpf(car_speed, 0.0, delta * 1.6)
+
+		if absf(car_speed) > 0.4:
+			var steer_sign = 1.0 if car_speed >= 0.0 else -1.0
+			car_yaw += steer_input * 1.15 * steer_sign * delta * minf(1.0, absf(car_speed) / 8.0)
+
+		var fwd = Vector3(-sin(car_yaw), 0.0, -cos(car_yaw))
+		car_pos += fwd * car_speed * delta
+		car_pos.z = minf(car_pos.z, 6.0)
+
+		# Keep SUV smoothly within highway shoulders around curve center
+		var cx = _road_center_x(car_pos.z)
+		car_pos.x = clampf(car_pos.x, cx - 3.3, cx + 3.3)
+
+		suv_root.position = car_pos
+		suv_root.rotation.y = car_yaw
+
+		# Visual suspension bounce, wheel spin & steering wheel turn
+		if steering_wheel:
+			steering_wheel.rotation.y = steer_input * 0.65
+		for wm in wheel_meshes:
+			wm.rotate_x(-car_speed * delta / 0.37)
+		if suv_body:
+			suv_body.position.y = sin(anim_time * 11.0) * 0.012 * minf(1.0, absf(car_speed) / 10.0)
+			suv_body.rotation.z = lerpf(suv_body.rotation.z, -steer_input * 0.03 * minf(1.0, absf(car_speed) / 15.0), delta * 6.0)
+
+		cam_pivot.rotation.y = look_yaw_off
+		cam_pivot.rotation.x = look_pitch_off
+
+		if audio_engine:
+			audio_engine.pitch_scale = lerpf(audio_engine.pitch_scale, 0.85 + absf(car_speed) / DRIVE_MAX_SPEED * 0.75, delta * 5.0)
+
+		var dist_driven = maxf(0.0, -car_pos.z)
+		var rem_m = max(0, int(-DRIVE_TARGET_Z - dist_driven))
+		speed_label.text = "🚗 %d KM/H | %d M" % [int(absf(car_speed) * 3.2), rem_m]
+
+		# Mid-drive voiced chats inside the SUV!
+		if dist_driven >= 55.0 and drive_chat_stage == 0:
+			drive_chat_stage = 1
+			_trigger_drive_bubble("😎 दक्ष (DAKSH)", tex_avatar_daksh, Color(0.28, 0.95, 0.72), "bd_drive_daksh", "\"संभाल के चलाना भाई! जंगल का हाईवे बड़ा घुमावदार और सुनसान है—हेडलाइट हाई बीम पर रखना!\"")
+		elif dist_driven >= 140.0 and drive_chat_stage == 1:
+			drive_chat_stage = 2
+			_trigger_drive_bubble("👓 आशुतोष (AASHUTOSH)", tex_avatar_aashu, Color(0.45, 0.82, 1.0), "bd_drive_aashu", "\"अभी भानगढ़ पहुँचने में करीब पाँच घंटे का सफ़र बाकी है। रात काफी गहरी हो चुकी है—सीधे चलते रहो!\"")
+
+		if car_pos.z <= DRIVE_TARGET_Z:
+			_trigger_5hr_time_skip()
+
+func _trigger_drive_bubble(spk: String, av: Texture2D, col: Color, v_key: String, txt: String) -> void:
+	if not subtitle_panel: return
+	subtitle_panel.visible = true
+	speaker_label.text = spk
+	speaker_label.add_theme_color_override("font_color", col)
+	dialogue_label.text = txt
+	avatar_rect.texture = av
+	can_advance_dialogue = false
+	_play_voice(v_key)
+	await get_tree().create_timer(4.8).timeout
+	if current_phase == Phase.PLAYABLE_DRIVE and dialogue_label.text == txt:
+		subtitle_panel.visible = false

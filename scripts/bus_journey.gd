@@ -2204,13 +2204,12 @@ func _build_ui() -> void:
 	ec_btns.add_child(replay_btn)
 
 	var menu_btn = Button.new()
-	menu_btn.text = "🏛️ STORY CHECKPOINTS"
-	menu_btn.custom_minimum_size = Vector2(245, 48)
+	menu_btn.text = "🚗 DRIVE SUV TO BHANGARH (CHAPTER 10) ➔"
+	menu_btn.custom_minimum_size = Vector2(320, 48)
 	menu_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 10, 2))
 	menu_btn.add_theme_color_override("font_color", Color(1.0, 0.94, 0.86))
 	menu_btn.pressed.connect(func():
-		if CheckpointManager:
-			CheckpointManager.open_menu()
+		get_tree().change_scene_to_file("res://scenes/bhangarh_drive.tscn")
 	)
 	ec_btns.add_child(menu_btn)
 

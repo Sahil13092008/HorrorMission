@@ -113,6 +113,14 @@ const CHAPTERS = [
 		"title": "Bus Journey, Daksh-Shivam & Battery Rescue",
 		"sub": "जंगल में बस खराब — दक्ष और शिवम की SUV से वायर पज़ल बैटरी निकाल बस ठीक करना",
 		"scene": "res://scenes/bus_journey.tscn"
+	},
+	{
+		"num": "10",
+		"icon": "🚗",
+		"id": "bhangarh_drive",
+		"title": "SUV Drive to Bhangarh (5 Hours Later)",
+		"sub": "पाँचों दोस्तों का SUV में बैठना, प्रोटेगोनिस्ट का गाड़ी चलाना और '5 Hours Later'",
+		"scene": "res://scenes/bhangarh_drive.tscn"
 	}
 ]
 
