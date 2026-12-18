@@ -52,10 +52,11 @@ var drag_touch_id: int = -1
 
 # Interactive targets at Bus Stand
 var bus_targets: Array[Dictionary] = []
-var locker_pos: Vector3 = Vector3(-111.5, 0.0, -61.5)
 var bhangarh_bus_spot: Vector3 = Vector3(-119.4, 0.0, -64.5)
 var checked_buses: Dictionary = {}
 var active_interact_id: String = ""
+var sahil_holding_locker: bool = false
+var sahil_locker_box: Node3D
 
 # Dialogue & Voice state
 var active_dialogues: Array[Dictionary] = []
@@ -1214,8 +1215,6 @@ func _build_bus_stand_terminal(mat_cream: StandardMaterial3D, mat_iron: Standard
 	bus_beacon.visible = false
 	add_child(bus_beacon)
 
-	_build_smart_cash_locker()
-
 func _build_3d_bus(bus_id: String, pos: Vector3, body_col: Color, stripe_col: Color, board_text: String) -> void:
 	var bus = Node3D.new()
 	bus.name = "Bus_" + bus_id
@@ -1306,45 +1305,102 @@ func _build_3d_bus(bus_id: String, pos: Vector3, body_col: Color, stripe_col: Co
 		"board": board_text
 	})
 
-func _build_smart_cash_locker() -> void:
-	var kiosk = Node3D.new()
-	kiosk.name = "SmartCashLocker"
-	kiosk.position = locker_pos
-	add_child(kiosk)
+func _build_sahil_bag_locker() -> void:
+	if not sahil_node:
+		return
 
-	var body = CSGBox3D.new()
-	body.size = Vector3(1.15, 2.15, 0.85)
-	body.position = Vector3(0.0, 1.07, 0.0)
-	body.material = _create_mat(Color(0.09, 0.13, 0.22), 0.32, 0.7)
-	kiosk.add_child(body)
+	# Compact portable Team Saving Locker stored inside Sahil's backpack
+	sahil_locker_box = Node3D.new()
+	sahil_locker_box.name = "SahilTeamSavingLocker"
+	sahil_locker_box.position = Vector3(0.0, 1.18, -0.22)
+	sahil_locker_box.scale = Vector3(0.35, 0.35, 0.35)
+	sahil_locker_box.visible = false
+	sahil_node.add_child(sahil_locker_box)
 
-	var screen = CSGBox3D.new()
-	screen.size = Vector3(0.78, 0.58, 0.06)
-	screen.position = Vector3(0.0, 1.45, 0.44)
-	screen.material = _create_mat(Color(0.10, 0.90, 0.62), 0.1, 0.0, Color(0.15, 0.98, 0.60), 2.8)
-	kiosk.add_child(screen)
+	var casing = CSGBox3D.new()
+	casing.size = Vector3(0.42, 0.22, 0.30)
+	casing.material = _create_mat(Color(0.08, 0.13, 0.22), 0.28, 0.80)
+	sahil_locker_box.add_child(casing)
+
+	var gold_trim = CSGBox3D.new()
+	gold_trim.size = Vector3(0.44, 0.04, 0.32)
+	gold_trim.position = Vector3(0.0, 0.06, 0.0)
+	gold_trim.material = _create_mat(Color(0.95, 0.76, 0.24), 0.22, 0.88)
+	sahil_locker_box.add_child(gold_trim)
+
+	var keypad_screen = CSGBox3D.new()
+	keypad_screen.size = Vector3(0.24, 0.025, 0.16)
+	keypad_screen.position = Vector3(0.0, 0.115, 0.03)
+	keypad_screen.material = _create_mat(Color(0.10, 0.92, 0.62), 0.1, 0.0, Color(0.15, 1.0, 0.65), 2.8)
+	sahil_locker_box.add_child(keypad_screen)
+
+	var clasp = CSGBox3D.new()
+	clasp.size = Vector3(0.08, 0.08, 0.03)
+	clasp.position = Vector3(0.0, 0.02, 0.155)
+	clasp.material = _create_mat(Color(1.0, 0.82, 0.25), 0.20, 0.90)
+	sahil_locker_box.add_child(clasp)
 
 	var lbl = Label3D.new()
-	lbl.text = "🔐 TEAM SAVING LOCKER\n💰 3-LEVEL VAULT (₹3,000)"
-	lbl.font_size = 18
+	lbl.text = "🔐 TEAM SAVING LOCKER\n🎒 SAHIL'S BAG (₹3,000)"
+	lbl.font_size = 14
 	lbl.modulate = Color(0.45, 1.0, 0.65)
 	lbl.outline_size = 4
-	lbl.position = Vector3(0.0, 2.48, 0.2)
-	kiosk.add_child(lbl)
+	lbl.position = Vector3(0.0, 0.44, 0.05)
+	sahil_locker_box.add_child(lbl)
 
 	var glow = OmniLight3D.new()
 	glow.light_color = Color(0.25, 1.0, 0.55)
-	glow.light_energy = 2.0
-	glow.omni_range = 7.0
-	glow.position = Vector3(0.0, 1.6, 0.8)
-	kiosk.add_child(glow)
+	glow.light_energy = 1.6
+	glow.omni_range = 4.5
+	glow.position = Vector3(0.0, 0.28, 0.18)
+	sahil_locker_box.add_child(glow)
 
-	locker_beacon = _create_beacon(Color(0.25, 1.0, 0.55, 0.26))
-	locker_beacon.position = locker_pos + Vector3(0.0, 2.8, 0.9)
+	locker_beacon = _create_beacon(Color(0.25, 1.0, 0.55, 0.22))
+	locker_beacon.radius = 0.28
+	locker_beacon.height = 3.2
+	locker_beacon.position = Vector3(0.0, 2.75, 0.42)
 	locker_beacon.visible = false
-	add_child(locker_beacon)
+	sahil_node.add_child(locker_beacon)
 
-	solid_boxes.append(Rect2(locker_pos.x - 0.68, locker_pos.z - 0.55, 1.36, 1.1))
+func _animate_sahil_pull_locker_from_bag() -> void:
+	sahil_holding_locker = true
+	if not sahil_node:
+		return
+
+	var bag = sahil_node.get_node_or_null("Body/Backpack")
+	var arm_l = sahil_node.get_node_or_null("Body/ArmL_Pivot")
+	var arm_r = sahil_node.get_node_or_null("Body/ArmR_Pivot")
+
+	if sahil_locker_box:
+		sahil_locker_box.visible = true
+		sahil_locker_box.position = Vector3(0.0, 1.18, -0.22)
+		sahil_locker_box.scale = Vector3(0.32, 0.32, 0.32)
+
+	var tw = create_tween()
+	tw.set_parallel(true)
+	if bag:
+		tw.tween_property(bag, "scale", Vector3(1.16, 1.10, 1.18), 0.25)
+		tw.chain().tween_property(bag, "scale", Vector3.ONE, 0.30)
+	if arm_l:
+		tw.tween_property(arm_l, "rotation:x", -1.05, 0.55)
+	if arm_r:
+		tw.tween_property(arm_r, "rotation:x", -1.05, 0.55)
+	if sahil_locker_box:
+		# Arc smoothly out of Sahil's backpack into his outstretched hands
+		tw.tween_property(sahil_locker_box, "position", Vector3(0.0, 1.14, 0.44), 0.65)
+		tw.tween_property(sahil_locker_box, "scale", Vector3.ONE, 0.65)
+
+func _stow_sahil_locker() -> void:
+	sahil_holding_locker = false
+	if locker_beacon:
+		locker_beacon.visible = false
+	if sahil_locker_box:
+		sahil_locker_box.visible = false
+	if sahil_node:
+		var arm_l = sahil_node.get_node_or_null("Body/ArmL_Pivot")
+		var arm_r = sahil_node.get_node_or_null("Body/ArmR_Pivot")
+		if arm_l: arm_l.rotation.x = 0.0
+		if arm_r: arm_r.rotation.x = 0.0
 
 func _create_beacon(col: Color) -> CSGCylinder3D:
 	var b = CSGCylinder3D.new()
@@ -1387,6 +1443,7 @@ func _build_characters() -> void:
 	sahil_node.position = Vector3(16.0, 0.0, 25.0)
 	sahil_node.rotation.y = PI * 0.5
 	add_child(sahil_node)
+	_build_sahil_bag_locker()
 
 	aashu_node = _build_friend_model("aashu")
 	aashu_node.position = Vector3(16.0, 0.0, 28.0)
@@ -1569,19 +1626,25 @@ func _animate_limbs(model: Node3D, t: float, moving: bool) -> void:
 	var r_leg = model.get_node_or_null("Body/LegR_Pivot")
 	var l_arm = model.get_node_or_null("Body/ArmL_Pivot")
 	var r_arm = model.get_node_or_null("Body/ArmR_Pivot")
+	var keep_arms_up = (model == sahil_node and sahil_holding_locker)
 	if moving:
 		var ang = sin(t * 7.5) * 0.42
 		if body: body.position.y = abs(sin(t * 7.5)) * 0.032
 		if l_leg: l_leg.rotation.x = ang
 		if r_leg: r_leg.rotation.x = -ang
-		if l_arm: l_arm.rotation.x = -ang * 0.8
-		if r_arm: r_arm.rotation.x = ang * 0.8
+		if not keep_arms_up:
+			if l_arm: l_arm.rotation.x = -ang * 0.8
+			if r_arm: r_arm.rotation.x = ang * 0.8
 	else:
 		if body: body.position.y = lerpf(body.position.y, 0.0, 0.2)
 		if l_leg: l_leg.rotation.x = lerpf(l_leg.rotation.x, 0.0, 0.2)
 		if r_leg: r_leg.rotation.x = lerpf(r_leg.rotation.x, 0.0, 0.2)
-		if l_arm: l_arm.rotation.x = lerpf(l_arm.rotation.x, 0.0, 0.2)
-		if r_arm: r_arm.rotation.x = lerpf(r_arm.rotation.x, 0.0, 0.2)
+		if keep_arms_up:
+			if l_arm: l_arm.rotation.x = lerpf(l_arm.rotation.x, -1.05, 0.2)
+			if r_arm: r_arm.rotation.x = lerpf(r_arm.rotation.x, -1.05, 0.2)
+		else:
+			if l_arm: l_arm.rotation.x = lerpf(l_arm.rotation.x, 0.0, 0.2)
+			if r_arm: r_arm.rotation.x = lerpf(r_arm.rotation.x, 0.0, 0.2)
 
 # ==============================================================
 # 5. GAMEPLAY HUD & DIALOGUE UI
@@ -1948,26 +2011,26 @@ func _load_puzzle_stage(stage: int) -> void:
 	_update_stepper_ui(stage)
 
 	if stage == 1:
-		puzzle_stage_lbl.text = "🔐 LEVEL 1/3: CYBER-VAULT CODE CRACKER"
-		puzzle_cash_lbl.text = "💰 VAULT: ₹0 / ₹3,000"
+		puzzle_stage_lbl.text = "🎒 SAHIL'S TEAM SAVING LOCKER — LEVEL 1/3: PIN CODE"
+		puzzle_cash_lbl.text = "💰 LOCKER: ₹0 / ₹3,000"
 		puzzle_status_lbl.text = "नीचे दिए गए 5 लॉजिक सुराग पढ़कर सही 3-अंकों का पासकोड सेट करें!"
 		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 		_build_stage1_code_puzzle()
 	elif stage == 2:
-		puzzle_stage_lbl.text = "⚡ LEVEL 2/3: PCB POWER CIRCUIT ROUTER"
-		puzzle_cash_lbl.text = "💰 VAULT: ₹1,000 / ₹3,000"
+		puzzle_stage_lbl.text = "🎒 TEAM SAVING LOCKER — LEVEL 2/3: CIRCUIT LOCK"
+		puzzle_cash_lbl.text = "💰 LOCKER: ₹1,000 / ₹3,000"
 		puzzle_status_lbl.text = "सर्किट टाइल्स पर क्लिक करके घुमाएँ और ⚡ (Source) से 💰 (Core) तक करंट जोड़ें!"
 		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 		_build_stage2_circuit_puzzle()
 	elif stage == 3:
-		puzzle_stage_lbl.text = "💵 LEVEL 3/3: ₹1,500 RUPEE MAGIC VAULT"
-		puzzle_cash_lbl.text = "💰 VAULT: ₹2,000 / ₹3,000"
+		puzzle_stage_lbl.text = "🎒 TEAM SAVING LOCKER — LEVEL 3/3: ₹1,500 MATRIX"
+		puzzle_cash_lbl.text = "💰 LOCKER: ₹2,000 / ₹3,000"
 		puzzle_status_lbl.text = "हर लाइन (Row & Column) का जोड़ ₹1,500 होना चाहिए! नीचे से नोट चुनकर खाली बॉक्स में रखें।"
 		puzzle_status_lbl.add_theme_color_override("font_color", Color(0.85, 0.92, 1.0))
 		_build_stage3_magic_matrix()
 	else:
-		puzzle_stage_lbl.text = "🔓 TEAM SAVING LOCKER — ALL 3 LEVELS SOLVED!"
-		puzzle_cash_lbl.text = "💰 VAULT: ₹3,000 / ₹3,000"
+		puzzle_stage_lbl.text = "🔓 SAHIL'S TEAM SAVING LOCKER — ALL 3 LEVELS SOLVED!"
+		puzzle_cash_lbl.text = "💰 LOCKER: ₹3,000 / ₹3,000"
 		puzzle_status_lbl.text = ""
 		_build_puzzle_victory()
 
@@ -2556,8 +2619,7 @@ func _build_puzzle_victory() -> void:
 func _on_collect_3000_pressed() -> void:
 	_play_unlock()
 	puzzle_overlay.visible = false
-	if locker_beacon:
-		locker_beacon.visible = false
+	_stow_sahil_locker()
 	if CheckpointManager:
 		CheckpointManager.set_money(3000, true)
 	_start_money_celebration_dialogue()
@@ -2696,11 +2758,12 @@ func _start_money_convo_outside_bus() -> void:
 			"text": "\"और मेरे पास कुल ₹350 बचे हैं! मिलाकर सिर्फ़ ₹800 हुए... इतने कम पैसों में तो तीनों के लिए बस की टिकट भी नहीं मिल पाएगी!\""
 		},
 		{
-			"speaker": "🧢 साहिल (SAHIL) — [टीम सेविंग लॉकर की तरफ देखते हुए]",
+			"speaker": "🧢 साहिल (SAHIL) — [अपने स्कूल बैग से टीम सेविंग लॉकर निकालते हुए]",
 			"avatar": tex_avatar_sahil,
 			"color": Color(1.0, 0.85, 0.30),
 			"voice": "bus_locker_sahil",
-			"text": "\"चलो भाई, लगता है हमको अभी हमारा 'टीम सेविंग लॉकर' खोलना ही होगा—क्योंकि हमारे पास जितने पैसे हैं उससे तो हम बस की टिकट भी नहीं ले पाएंगे!\""
+			"pull_locker": true,
+			"text": "\"अरे रुको, मेरे बैग में हमारा 'टीम सेविंग लॉकर' रखा है! लगता है हमको अभी इसे खोलना ही होगा—क्योंकि हमारे पास जितने पैसे हैं उससे तो हम बस की टिकट भी नहीं ले पाएंगे!\""
 		},
 		{
 			"speaker": "🎒 तू (YOU / खिलाड़ी)",
@@ -2717,8 +2780,10 @@ func _ready_for_locker_puzzle() -> void:
 		CheckpointManager.set_controls_suppressed(false)
 	if bus_beacon: bus_beacon.visible = false
 	if locker_beacon: locker_beacon.visible = true
-	banner_label.text = "🔐 टीम सेविंग लॉकर पज़ल सॉल्व करें (UNLOCK ₹3,000)"
-	_show_toast("🔐 दाहिनी तरफ हरे 'TEAM SAVING LOCKER' पर जाएँ या [E] दबाकर 3 लेवल पज़ल खोलें!", 4.5)
+	if not sahil_holding_locker:
+		_animate_sahil_pull_locker_from_bag()
+	banner_label.text = "🎒 साहिल ने बैग से लॉकर निकाला — [E] दबाकर लॉकर खोलें (UNLOCK ₹3,000)"
+	_show_toast("🔐 साहिल ने बैग से 'TEAM SAVING LOCKER' निकाला है! पास जाकर [E] / ACTION दबाकर 3 लेवल पज़ल खोलें!", 4.5)
 
 func _start_money_celebration_dialogue() -> void:
 	current_phase = Phase.MONEY_CELEBRATION
@@ -2772,6 +2837,9 @@ func _show_current_dialogue() -> void:
 	speaker_label.add_theme_color_override("font_color", d["color"])
 	dialogue_label.text = d["text"]
 	avatar_rect.texture = d["avatar"]
+
+	if d.get("pull_locker", false):
+		_animate_sahil_pull_locker_from_bag()
 
 	if d.has("voice") and d["voice"] != "":
 		_play_voice(d["voice"])
@@ -2909,8 +2977,8 @@ func _handle_walking(delta: float) -> void:
 		var d_bus = max(0, int(player_pos.distance_to(bhangarh_bus_spot)))
 		dist_label.text = "🚌 भानगढ़ बस ढूंढें (~%dM)" % d_bus
 	elif current_phase == Phase.READY_FOR_PUZZLE:
-		var d_lock = max(0, int(player_pos.distance_to(locker_pos)))
-		dist_label.text = "🔐 लॉकर: %d M" % d_lock
+		var d_lock = max(0, int(player_pos.distance_to(sahil_node.position))) if sahil_node else 0
+		dist_label.text = "🔐 साहिल (लॉकर): %d M" % d_lock
 
 func _clamp_to_walk_zones(pos: Vector3) -> Vector3:
 	var p2 = Vector2(pos.x, pos.z)
@@ -2941,6 +3009,17 @@ func _clamp_to_walk_zones(pos: Vector3) -> Vector3:
 	return Vector3(best.x, 0.0, best.y)
 
 func _update_companions_follow(delta: float) -> void:
+	if current_phase == Phase.READY_FOR_PUZZLE and sahil_holding_locker:
+		if sahil_node:
+			var yaw_to_player = atan2(player_pos.x - sahil_node.position.x, player_pos.z - sahil_node.position.z)
+			sahil_node.rotation.y = lerp_angle(sahil_node.rotation.y, yaw_to_player, delta * 6.0)
+			_animate_limbs(sahil_node, walk_anim_time, false)
+		if aashu_node:
+			var yaw_to_player_a = atan2(player_pos.x - aashu_node.position.x, player_pos.z - aashu_node.position.z)
+			aashu_node.rotation.y = lerp_angle(aashu_node.rotation.y, yaw_to_player_a, delta * 6.0)
+			_animate_limbs(aashu_node, walk_anim_time + 0.4, false)
+		return
+
 	var targets = [
 		[sahil_node, player_root.transform.basis * Vector3(-1.35, 0.0, 1.45)],
 		[aashu_node, player_root.transform.basis * Vector3(1.35, 0.0, 1.45)]
@@ -2973,9 +3052,9 @@ func _update_proximity_prompts() -> void:
 				prompt_txt = "🔍 [E] बस चेक करें: %s" % bt["board"]
 				break
 	elif current_phase == Phase.READY_FOR_PUZZLE:
-		if player_pos.distance_to(locker_pos) < 5.5:
+		if sahil_node and player_pos.distance_to(sahil_node.position) < 5.5:
 			active_interact_id = "open_locker"
-			prompt_txt = "🔐 [E] टीम सेविंग लॉकर खोलें (3-LEVEL PUZZLE)"
+			prompt_txt = "🔐 [E] साहिल के बैग का टीम सेविंग लॉकर खोलें (3-LEVEL PUZZLE)"
 
 	if active_interact_id != "":
 		interact_btn.visible = true
