@@ -19,6 +19,9 @@ enum Phase {
 	DISEMBARK_AND_EXPLORE,
 	STUCK_CONVO,
 	CAR_ARRIVAL_REUNION,
+	DIKKI_PUZZLE_READY,
+	WIRE_PUZZLE_OPEN,
+	BATTERY_HANDOVER,
 	MISSION_COMPLETE
 }
 
@@ -114,13 +117,33 @@ var friends_beacon: CSGCylinder3D
 var daksh_car: Node3D
 var car_door_l_pivot: Node3D
 var car_door_r_pivot: Node3D
+var car_boot_pivot: Node3D
+var car_boot_light: OmniLight3D
+var car_spare_battery: Node3D
+var daksh_hand_battery: Node3D
+var dikki_beacon: CSGCylinder3D
+var pos_dikki_interact := Vector3(1.25, 0.0, -4.10)
 var car_wheel_meshes: Array[MeshInstance3D] = []
 var car_seated_daksh: Node3D
 var car_seated_shivam: Node3D
 var car_dome_light: OmniLight3D
 var car_headlight_spots: Array[SpotLight3D] = []
 var car_driving_in: bool = false
-var reunion_walking: bool = false
+var daksh_walking: bool = false
+var shivam_walking: bool = false
+var battery_solved: bool = false
+
+# --- WIRE COMBINATION MINI-GAME UI ---
+var wire_overlay: ColorRect
+var wire_status_lbl: Label
+var wire_count_lbl: Label
+var wire_hint_lbl: Label
+var wire_lines_layer: Control
+var wire_plug_btns: Dictionary = {}
+var wire_port_btns: Dictionary = {}
+var wire_connections: Dictionary = {} # wire_color -> port_id (or "")
+var selected_wire_color: String = ""
+var wire_puzzle_locked: bool = false
 
 # Hotspot positions outside bus
 var pos_driver_out := Vector3(0.95, 0.0, -6.20)
@@ -318,7 +341,11 @@ func _setup_audio() -> void:
 		"bj_reunion_shivam_2",
 		"bj_reunion_daksh_3",
 		"bj_reunion_shivam_3",
-		"bj_reunion_sahil_final"
+		"bj_reunion_sahil_final",
+		"bj_battery_daksh_offer",
+		"bj_battery_player_go",
+		"bj_give_bat_daksh",
+		"bj_give_bat_driver"
 	]
 	for k in keys:
 		voice_streams[k] = _load_audio_safe("res://audio/%s.mp3" % k)
@@ -1236,6 +1263,19 @@ func _build_characters() -> void:
 	standing_daksh.visible = false
 	add_child(standing_daksh)
 
+	# Heavy-duty Spare Battery carried by Daksh when handing to Driver!
+	daksh_hand_battery = _create_battery_mesh()
+	daksh_hand_battery.position = Vector3(0.0, 0.92, 0.42)
+	daksh_hand_battery.visible = false
+	standing_daksh.add_child(daksh_hand_battery)
+
+	dikki_beacon = CSGCylinder3D.new()
+	dikki_beacon.radius = 0.36
+	dikki_beacon.height = 4.2
+	dikki_beacon.visible = false
+	dikki_beacon.material = _create_mat(Color(1.0, 0.55, 0.16), 0.3, 0.0, Color(1.0, 0.45, 0.14), 2.6, 0.28)
+	add_child(dikki_beacon)
+
 	standing_shivam = _build_person_model("shivam", false)
 	standing_shivam.position = Vector3(3.3, 0.0, -7.2)
 	standing_shivam.visible = false
@@ -1290,12 +1330,37 @@ func _build_rescue_car() -> void:
 	hood_crest.material = mat_car
 	daksh_car.add_child(hood_crest)
 
-	# Rear Cargo Trunk / Tailgate Bay (Z: +0.62 .. +2.24)
-	var rear_cargo = CSGBox3D.new()
-	rear_cargo.size = Vector3(1.92, 0.70, 1.62)
-	rear_cargo.position = Vector3(0.0, 0.70, 1.43)
-	rear_cargo.material = mat_car
-	daksh_car.add_child(rear_cargo)
+	# Hollow Openable Rear Boot (Dikki) Cavity (Z: +1.18 .. +2.24)
+	var boot_floor = CSGBox3D.new()
+	boot_floor.size = Vector3(1.66, 0.12, 1.12)
+	boot_floor.position = Vector3(0.0, 0.54, 1.66)
+	boot_floor.material = mat_cladding
+	daksh_car.add_child(boot_floor)
+
+	var boot_sill = CSGBox3D.new()
+	boot_sill.size = Vector3(1.92, 0.24, 0.18)
+	boot_sill.position = Vector3(0.0, 0.48, 2.18)
+	boot_sill.material = mat_cladding
+	daksh_car.add_child(boot_sill)
+
+	for sx in [-0.86, 0.86]:
+		var boot_wall = CSGBox3D.new()
+		boot_wall.size = Vector3(0.18, 0.68, 1.56)
+		boot_wall.position = Vector3(sx, 0.72, 1.44)
+		boot_wall.material = mat_car
+		daksh_car.add_child(boot_wall)
+
+	# 3D Heavy-Duty Spare Battery sitting inside the SUV Dikki!
+	car_spare_battery = _create_battery_mesh()
+	car_spare_battery.position = Vector3(0.0, 0.62, 1.72)
+	daksh_car.add_child(car_spare_battery)
+
+	car_boot_light = OmniLight3D.new()
+	car_boot_light.light_color = Color(1.0, 0.82, 0.45)
+	car_boot_light.light_energy = 0.0
+	car_boot_light.omni_range = 3.6
+	car_boot_light.position = Vector3(0.0, 1.38, 1.85)
+	daksh_car.add_child(car_boot_light)
 
 	# Door Sill Rockers + Chrome Running Footboards (Left & Right)
 	for sx in [-1.0, 1.0]:
@@ -1377,27 +1442,45 @@ func _build_rescue_car() -> void:
 	windshield.material = mat_glass
 	daksh_car.add_child(windshield)
 
+	# Hinged Openable Rear Tailgate / Dikki Door (Lifts UPWARD & OUTWARD!)
+	car_boot_pivot = Node3D.new()
+	car_boot_pivot.name = "CarBootPivot"
+	car_boot_pivot.position = Vector3(0.0, 1.58, 2.22)
+	daksh_car.add_child(car_boot_pivot)
+
+	var rear_panel_low = CSGBox3D.new()
+	rear_panel_low.size = Vector3(1.74, 0.56, 0.10)
+	rear_panel_low.position = Vector3(0.0, -0.78, 0.0)
+	rear_panel_low.material = mat_car
+	car_boot_pivot.add_child(rear_panel_low)
+
 	var rear_glass = CSGBox3D.new()
-	rear_glass.size = Vector3(1.56, 0.48, 0.06)
-	rear_glass.position = Vector3(0.0, 1.32, 2.20)
+	rear_glass.size = Vector3(1.56, 0.46, 0.06)
+	rear_glass.position = Vector3(0.0, -0.26, 0.0)
 	rear_glass.material = mat_glass
-	daksh_car.add_child(rear_glass)
+	car_boot_pivot.add_child(rear_glass)
+
+	var boot_frame_top = CSGBox3D.new()
+	boot_frame_top.size = Vector3(1.74, 0.08, 0.10)
+	boot_frame_top.position = Vector3(0.0, -0.02, 0.0)
+	boot_frame_top.material = mat_car
+	car_boot_pivot.add_child(boot_frame_top)
 
 	var spare_tire = CSGCylinder3D.new()
 	spare_tire.radius = 0.34
 	spare_tire.height = 0.22
 	spare_tire.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	spare_tire.position = Vector3(0.0, 0.90, 2.34)
+	spare_tire.position = Vector3(0.0, -0.68, 0.14)
 	spare_tire.material = mat_tire
-	daksh_car.add_child(spare_tire)
+	car_boot_pivot.add_child(spare_tire)
 
 	var spare_hub = CSGCylinder3D.new()
 	spare_hub.radius = 0.20
 	spare_hub.height = 0.24
 	spare_hub.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	spare_hub.position = Vector3(0.0, 0.90, 2.34)
+	spare_hub.position = Vector3(0.0, -0.68, 0.14)
 	spare_hub.material = mat_chrome
-	daksh_car.add_child(spare_hub)
+	car_boot_pivot.add_child(spare_hub)
 
 	# --- 3. INTERIOR CABIN: DASHBOARD, STEERING, SEATS & SEATED DAKSH + SHIVAM ---
 	var dash = CSGBox3D.new()
@@ -1643,6 +1726,41 @@ func _populate_car_door(pivot: Node3D, side_sign: float, mat_car: Material, mat_
 	mirror_cap.position = Vector3(side_sign * 0.17, 0.74, 0.16)
 	mirror_cap.material = mat_car
 	pivot.add_child(mirror_cap)
+
+func _create_battery_mesh() -> Node3D:
+	var root = Node3D.new()
+	var body = CSGBox3D.new()
+	body.size = Vector3(0.42, 0.26, 0.28)
+	body.position = Vector3(0.0, 0.13, 0.0)
+	body.material = _create_mat(Color(0.09, 0.09, 0.11), 0.55, 0.2)
+	root.add_child(body)
+
+	var lid = CSGBox3D.new()
+	lid.size = Vector3(0.43, 0.05, 0.29)
+	lid.position = Vector3(0.0, 0.27, 0.0)
+	lid.material = _create_mat(Color(0.75, 0.14, 0.12), 0.45)
+	root.add_child(lid)
+
+	var term_pos = CSGCylinder3D.new()
+	term_pos.radius = 0.025
+	term_pos.height = 0.06
+	term_pos.position = Vector3(-0.14, 0.31, 0.06)
+	term_pos.material = _create_mat(Color(0.95, 0.22, 0.16), 0.2, 0.8, Color(1.0, 0.3, 0.15), 1.4)
+	root.add_child(term_pos)
+
+	var term_neg = CSGCylinder3D.new()
+	term_neg.radius = 0.025
+	term_neg.height = 0.06
+	term_neg.position = Vector3(0.14, 0.31, 0.06)
+	term_neg.material = _create_mat(Color(0.85, 0.72, 0.25), 0.2, 0.9)
+	root.add_child(term_neg)
+
+	var handle = CSGBox3D.new()
+	handle.size = Vector3(0.24, 0.03, 0.04)
+	handle.position = Vector3(0.0, 0.33, -0.02)
+	handle.material = _create_mat(Color(0.92, 0.75, 0.18), 0.4)
+	root.add_child(handle)
+	return root
 
 func _make_friend_avatar_tex(border_col: Color, shirt_col: Color, has_glasses: bool) -> ImageTexture:
 	var sz = 96
@@ -2058,14 +2176,14 @@ func _build_ui() -> void:
 	end_card.add_child(ec_vb)
 
 	var ec_title = Label.new()
-	ec_title.text = "🔱 5 DOST EK SAATH — BHANGARH MISSION READY!"
+	ec_title.text = "🔱 MISSION SUCCESS — यात्री रवाना & 5 दोस्त भानगढ़ की ओर!"
 	ec_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ec_title.add_theme_font_size_override("font_size", 20)
+	ec_title.add_theme_font_size_override("font_size", 19)
 	ec_title.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36))
 	ec_vb.add_child(ec_title)
 
 	var ec_desc = Label.new()
-	ec_desc.text = "घने जंगल में खराब हुई बस के पास पीछे से दक्ष और शिवम गाड़ी लेकर आ पहुँचे!\nटीम ट्रैकर से लोकेशन ट्रेस करके दोनों दोस्त पानसेमल होते हुए सीधे जंगल तक पहुँच गए।\nअब पाँचों दोस्त गाड़ी में बैठकर भानगढ़ किले में कृपाल को बचाने निकल रहे हैं!"
+	ec_desc.text = "दक्ष की कार की डिक्की से सही वायर कॉम्बिनेशन जोड़कर एक्स्ट्रा बैटरी निकाली और ड्राइवर चाचा को दी!\nबस ठीक होते ही सभी यात्री सुरक्षित निकल गए—और अब हम पाँचों दोस्त कार से भानगढ़ की ओर बढ़ रहे हैं!"
 	ec_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ec_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ec_desc.add_theme_font_size_override("font_size", 15)
@@ -2095,6 +2213,8 @@ func _build_ui() -> void:
 			CheckpointManager.open_menu()
 	)
 	ec_btns.add_child(menu_btn)
+
+	_build_wire_puzzle_modal()
 
 # ==============================================================
 # 7. STORY PHASES & CINEMATIC -> INTERACTIVE FLOW
@@ -2412,7 +2532,8 @@ func _start_car_arrival_and_reunion() -> void:
 	standing_shivam.position = shivam_sill
 	standing_shivam.rotation.y = atan2(shivam_road.x - shivam_sill.x, shivam_road.z - shivam_sill.z)
 	standing_shivam.visible = true
-	reunion_walking = true
+	daksh_walking = true
+	shivam_walking = true
 
 	var tw_step_out = create_tween()
 	tw_step_out.set_parallel(true)
@@ -2442,6 +2563,7 @@ func _start_car_arrival_and_reunion() -> void:
 
 	var tw_walk_s = create_tween()
 	tw_walk_s.tween_property(standing_shivam, "position", shivam_goal, 1.85)
+	tw_walk_s.tween_callback(func(): shivam_walking = false)
 
 	var tw_walk_d = create_tween()
 	tw_walk_d.tween_property(standing_daksh, "position", daksh_bumper_wp, 0.95)
@@ -2458,7 +2580,8 @@ func _start_car_arrival_and_reunion() -> void:
 	tw_c2.tween_property(cam, "position", Vector3(0.25, 0.45, 3.6), 1.6)
 
 	await tw_walk_d.finished
-	reunion_walking = false
+	daksh_walking = false
+	shivam_walking = false
 	standing_daksh.rotation.y = atan2(-3.1 - standing_daksh.position.x, -7.3 - standing_daksh.position.z)
 	standing_shivam.rotation.y = atan2(-3.1 - standing_shivam.position.x, -7.6 - standing_shivam.position.z)
 	standing_sahil.rotation.y = atan2(daksh_goal.x - standing_sahil.position.x, daksh_goal.z - standing_sahil.position.z)
@@ -2530,7 +2653,554 @@ func _start_car_arrival_and_reunion() -> void:
 			"voice": "bj_reunion_sahil_final",
 			"text": "\"तुम दोनों सही वक्त पर आ गए भाई! अब हम पांचों साथ हैं—चलो गाड़ी में बैठते हैं और सीधे भानगढ़ चलते हैं!\""
 		}
-	], _finish_chapter)
+	], _start_dikki_battery_sequence)
+
+func _start_dikki_battery_sequence() -> void:
+	_run_dialogue_sequence([
+		{
+			"speaker": "😎 दक्ष (DAKSH) — [रुकते हुए बस के यात्रियों की तरफ देखकर]",
+			"avatar": tex_avatar_daksh,
+			"color": Color(0.28, 0.95, 0.72),
+			"voice": "bj_battery_daksh_offer",
+			"text": "\"एक मिनट भाई! इस खराब बस में इतने यात्री फँसे हैं। मेरी कार की डिक्की में एक एक्स्ट्रा बैटरी रखी है—अगर सही वायर जोड़कर वो निकाल दें तो बस ठीक हो जाएगी और बाकी यात्री भी जा सकेंगे!\""
+		},
+		{
+			"speaker": "🎒 तू (YOU / खिलाड़ी)",
+			"avatar": tex_avatar_player,
+			"color": Color(0.35, 0.95, 1.0),
+			"voice": "bj_battery_player_go",
+			"text": "\"बहुत बढ़िया दक्ष! चलो कार की डिक्की से सही वायर कॉम्बिनेशन जोड़कर बैटरी निकालते हैं और ड्राइवर चाचा को देते हैं!\""
+		}
+	], _open_dikki_and_allow_walk)
+
+func _open_dikki_and_allow_walk() -> void:
+	current_phase = Phase.DIKKI_PUZZLE_READY
+	if CheckpointManager:
+		CheckpointManager.set_controls_suppressed(false)
+	pos_dikki_interact = daksh_car.to_global(Vector3(0.0, 0.0, 3.05))
+	if dikki_beacon:
+		dikki_beacon.position = pos_dikki_interact + Vector3(0.0, 2.1, 0.0)
+		dikki_beacon.visible = true
+
+	# Daksh walks to rear boot (Dikki) & opens the SUV Tailgate upward!
+	var daksh_wp := daksh_car.to_global(Vector3(-1.35, 0.0, 0.2))
+	var daksh_rear := daksh_car.to_global(Vector3(-0.65, 0.0, 2.85))
+	daksh_walking = true
+	standing_daksh.rotation.y = atan2(daksh_wp.x - standing_daksh.position.x, daksh_wp.z - standing_daksh.position.z)
+
+	var tw_d = create_tween()
+	tw_d.tween_property(standing_daksh, "position", daksh_wp, 0.95)
+	tw_d.tween_callback(func():
+		standing_daksh.rotation.y = atan2(daksh_rear.x - standing_daksh.position.x, daksh_rear.z - standing_daksh.position.z)
+	)
+	tw_d.tween_property(standing_daksh, "position", daksh_rear, 1.15)
+	tw_d.tween_callback(func():
+		daksh_walking = false
+		standing_daksh.rotation.y = atan2(daksh_car.position.x - standing_daksh.position.x, daksh_car.position.z - standing_daksh.position.z)
+		if audio_door and audio_door.stream: audio_door.play()
+		if car_boot_light: car_boot_light.light_energy = 2.6
+		if car_boot_pivot:
+			var tw_b = create_tween()
+			tw_b.tween_property(car_boot_pivot, "rotation_degrees:x", -90.0, 0.9).set_trans(Tween.TRANS_SINE)
+	)
+
+	player_pos = Vector3(-0.35, 0.0, -4.8)
+	player_yaw = -PI * 0.68
+	player_root.position = player_pos
+	player_root.rotation.y = player_yaw
+	cam.position = Vector3(0.0, 0.20, 2.2)
+
+	banner_label.text = "🔋 SUV की खुली डिक्की (Dikki) के पास जाएँ और [E] दबाकर वायर जोड़ें"
+	status_badge_lbl.text = "🔌 [E] WIRE PUZZLE"
+	_show_toast("🔋 दक्ष ने SUV की डिक्की खोल दी है! पीछे जाकर [E] / ACTION दबाकर सही वायर जोड़ें!", 5.0)
+
+# ==============================================================
+# 7B. HAUNTED BHANGARH THEME — SUV BATTERY WIRE COMBINATION PUZZLE
+# ==============================================================
+const WIRE_DEFS = [
+	{"id": "RED",    "label": "🔴 RED (+12V)",    "col": Color(0.95, 0.22, 0.18), "target": "PORT A"},
+	{"id": "BLUE",   "label": "🔵 BLUE (IGN)",    "col": Color(0.24, 0.58, 0.98), "target": "PORT B"},
+	{"id": "YELLOW", "label": "🟡 YLW (START)",   "col": Color(0.96, 0.78, 0.16), "target": "PORT D"},
+	{"id": "GREEN",  "label": "🟢 GRN (EARTH)",   "col": Color(0.24, 0.88, 0.44), "target": "PORT E"},
+	{"id": "PURPLE", "label": "🟣 PRP (RELAY)",   "col": Color(0.76, 0.34, 0.96), "target": "PORT C"}
+]
+const PORT_DEFS = [
+	{"id": "PORT A", "sub": "+12V BUS"},
+	{"id": "PORT B", "sub": "IGNITION"},
+	{"id": "PORT C", "sub": "AUX RELAY"},
+	{"id": "PORT D", "sub": "STARTER"},
+	{"id": "PORT E", "sub": "GROUND"}
+]
+
+func _build_wire_puzzle_modal() -> void:
+	wire_overlay = ColorRect.new()
+	wire_overlay.name = "WirePuzzleOverlay"
+	wire_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wire_overlay.color = Color(0.02, 0.01, 0.015, 0.96)
+	wire_overlay.visible = false
+	wire_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	ui_root.add_child(wire_overlay)
+
+	var bg_tex = CheckpointManager.tex_ui_backdrop if CheckpointManager and CheckpointManager.tex_ui_backdrop else load("res://textures/ui_bhangarh_backdrop.jpg")
+	if bg_tex:
+		var bg_rect = TextureRect.new()
+		bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg_rect.texture = bg_tex
+		bg_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg_rect.modulate = Color(0.92, 0.88, 0.86, 1.0)
+		bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wire_overlay.add_child(bg_rect)
+
+	var vig_dark = ColorRect.new()
+	vig_dark.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vig_dark.color = Color(0.03, 0.015, 0.015, 0.32)
+	vig_dark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wire_overlay.add_child(vig_dark)
+
+	var layout = Control.new()
+	layout.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wire_overlay.add_child(layout)
+
+	# Top Trishul + Ornate Gold Title Plaque
+	var trishul = Label.new()
+	trishul.text = "🔱"
+	trishul.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	trishul.offset_left = -30; trishul.offset_top = 6; trishul.offset_right = 30; trishul.offset_bottom = 36
+	trishul.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	trishul.add_theme_font_size_override("font_size", 24)
+	trishul.add_theme_color_override("font_color", Color(1.0, 0.24, 0.14))
+	layout.add_child(trishul)
+
+	var title_plaque = PanelContainer.new()
+	title_plaque.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	title_plaque.offset_left = -290; title_plaque.offset_top = 30; title_plaque.offset_right = 290; title_plaque.offset_bottom = 112
+	title_plaque.add_theme_stylebox_override("panel", _h_style("gold_plaque", 12, 3))
+	layout.add_child(title_plaque)
+
+	var tvb = VBoxContainer.new()
+	tvb.alignment = BoxContainer.ALIGNMENT_CENTER
+	title_plaque.add_child(tvb)
+
+	var t1 = Label.new()
+	t1.text = "SUV DIKKI — SPARE BATTERY HARNESS"
+	t1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t1.add_theme_font_size_override("font_size", 20)
+	t1.add_theme_color_override("font_color", Color(0.98, 0.89, 0.68))
+	t1.add_theme_color_override("font_outline_color", Color(0.05, 0.02, 0.01, 1.0))
+	t1.add_theme_constant_override("outline_size", 4)
+	tvb.add_child(t1)
+
+	var t2 = Label.new()
+	t2.text = "── WIRE COMBINATION PUZZLE ──"
+	t2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t2.add_theme_font_size_override("font_size", 13)
+	t2.add_theme_color_override("font_color", Color(0.95, 0.72, 0.36))
+	tvb.add_child(t2)
+
+	# Upper-Right Linked Count Pill
+	var cnt_pill = PanelContainer.new()
+	cnt_pill.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	cnt_pill.offset_left = -265; cnt_pill.offset_top = 60; cnt_pill.offset_right = -14; cnt_pill.offset_bottom = 104
+	cnt_pill.add_theme_stylebox_override("panel", _h_style("crimson_glow", 10, 2))
+	layout.add_child(cnt_pill)
+
+	wire_count_lbl = Label.new()
+	wire_count_lbl.text = "🔋 WIRES: 0 / 5 LINKED"
+	wire_count_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wire_count_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wire_count_lbl.add_theme_font_size_override("font_size", 14)
+	wire_count_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.38))
+	cnt_pill.add_child(wire_count_lbl)
+
+	# Main Twin Panels Area
+	var stage_hb = HBoxContainer.new()
+	stage_hb.set_anchors_preset(Control.PRESET_FULL_RECT)
+	stage_hb.offset_left = 138; stage_hb.offset_top = 130; stage_hb.offset_right = -138; stage_hb.offset_bottom = -64
+	stage_hb.add_theme_constant_override("separation", 18)
+	layout.add_child(stage_hb)
+
+	# Left Panel: Ornate Parchment Wiring Guide Clues
+	var clues_frame = PanelContainer.new()
+	clues_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clues_frame.size_flags_stretch_ratio = 1.45
+	clues_frame.add_theme_stylebox_override("panel", _h_style("parchment_tex", 12, 3))
+	stage_hb.add_child(clues_frame)
+
+	var cvb = VBoxContainer.new()
+	cvb.alignment = BoxContainer.ALIGNMENT_CENTER
+	cvb.add_theme_constant_override("separation", 9)
+	clues_frame.add_child(cvb)
+
+	var chdr = Label.new()
+	chdr.text = "🔌 BATTERY WIRING MANUAL (सही तार जोड़ने के नियम)"
+	chdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chdr.add_theme_font_size_override("font_size", 15)
+	chdr.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
+	chdr.add_theme_color_override("font_outline_color", Color(0.06, 0.02, 0.01, 1.0))
+	chdr.add_theme_constant_override("outline_size", 3)
+	cvb.add_child(chdr)
+
+	var rules = [
+		{"tag": "1. 🔴 RED",    "desc": "सीधा 'PORT A (+12V BUS)' टर्मिनल में जुड़ेगा!", "var": "emerald_glow",   "col": Color(0.72, 1.0, 0.78)},
+		{"tag": "2. 🟢 GREEN",  "desc": "हमेशा सबसे आखिरी 'PORT E (GROUND)' में लगाएँ।", "var": "parchment_flat", "col": Color(0.98, 0.90, 0.74)},
+		{"tag": "3. 🟡 YELLOW", "desc": "'PORT C' के ठीक नीचे 'PORT D (STARTER)' में जाएगा।", "var": "parchment_flat", "col": Color(0.98, 0.90, 0.74)},
+		{"tag": "4. ⚠️ DANGER", "desc": "🔵 BLUE को कभी PORT C या D में न लगाएँ ❌", "var": "crimson_glow",   "col": Color(1.0, 0.72, 0.68)},
+		{"tag": "5. 🟣 PURPLE", "desc": "बीच के 'PORT C' में और बाकी 🔵 BLUE -> 'PORT B' में!", "var": "parchment_flat", "col": Color(0.98, 0.90, 0.74)}
+	]
+	for r in rules:
+		var rp = PanelContainer.new()
+		rp.add_theme_stylebox_override("panel", _h_style(r["var"], 8, 2))
+		cvb.add_child(rp)
+		var rhb = HBoxContainer.new()
+		rhb.add_theme_constant_override("separation", 10)
+		rp.add_child(rhb)
+		var rl = Label.new()
+		rl.text = r["tag"]
+		rl.custom_minimum_size = Vector2(118, 0)
+		rl.add_theme_font_size_override("font_size", 15)
+		rl.add_theme_color_override("font_color", Color(1.0, 0.96, 0.88))
+		rhb.add_child(rl)
+		var rd = Label.new()
+		rd.text = "➔ " + r["desc"]
+		rd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		rd.add_theme_font_size_override("font_size", 14)
+		rd.add_theme_color_override("font_color", r["col"])
+		rhb.add_child(rd)
+
+	wire_hint_lbl = Label.new()
+	wire_hint_lbl.text = "💡 बाईं ओर से एक रंग का वायर चुनें, फिर दाहिनी ओर सही PORT पर क्लिक करें!"
+	wire_hint_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	wire_hint_lbl.add_theme_font_size_override("font_size", 13)
+	wire_hint_lbl.add_theme_color_override("font_color", Color(1.0, 0.85, 0.35))
+	cvb.add_child(wire_hint_lbl)
+
+	# Right Panel: Carved Temple-Stone Shrine Wire Switchboard
+	var shrine = PanelContainer.new()
+	shrine.custom_minimum_size = Vector2(390, 0)
+	shrine.add_theme_stylebox_override("panel", _h_style("shrine_tex", 12, 2))
+	stage_hb.add_child(shrine)
+
+	var svb = VBoxContainer.new()
+	svb.alignment = BoxContainer.ALIGNMENT_CENTER
+	svb.add_theme_constant_override("separation", 10)
+	shrine.add_child(svb)
+
+	var p_hdr = Label.new()
+	p_hdr.text = "⚡ BATTERY TERMINAL BOX"
+	p_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p_hdr.add_theme_font_size_override("font_size", 15)
+	p_hdr.add_theme_color_override("font_color", Color(0.98, 0.88, 0.66))
+	svb.add_child(p_hdr)
+
+	# Fixed Coordinate Board so Line2D cables align pixel-perfectly on every screen!
+	var board = Control.new()
+	board.custom_minimum_size = Vector2(316, 224)
+	svb.add_child(board)
+
+	wire_lines_layer = Control.new()
+	wire_lines_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wire_lines_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	board.add_child(wire_lines_layer)
+
+	wire_plug_btns.clear()
+	wire_port_btns.clear()
+	for i in range(WIRE_DEFS.size()):
+		var wd = WIRE_DEFS[i]
+		var wid: String = wd["id"]
+		var pb = Button.new()
+		pb.text = wd["label"]
+		pb.position = Vector2(0, i * 44)
+		pb.size = Vector2(124, 38)
+		pb.focus_mode = Control.FOCUS_NONE
+		pb.add_theme_font_size_override("font_size", 12)
+		pb.add_theme_color_override("font_color", Color(1.0, 0.96, 0.90))
+		pb.add_theme_stylebox_override("normal", _h_style("obsidian", 8, 2))
+		pb.pressed.connect(_on_wire_plug_pressed.bind(wid))
+		board.add_child(pb)
+		wire_plug_btns[wid] = pb
+
+	for j in range(PORT_DEFS.size()):
+		var pd = PORT_DEFS[j]
+		var pid: String = pd["id"]
+		var tb = Button.new()
+		tb.text = "%s\n%s" % [pid, pd["sub"]]
+		tb.position = Vector2(198, j * 44)
+		tb.size = Vector2(118, 38)
+		tb.focus_mode = Control.FOCUS_NONE
+		tb.add_theme_font_size_override("font_size", 11)
+		tb.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
+		tb.add_theme_stylebox_override("normal", _h_style("stone_slot", 8, 2))
+		tb.pressed.connect(_on_wire_port_pressed.bind(pid))
+		board.add_child(tb)
+		wire_port_btns[pid] = tb
+
+	var btn_row = HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 10)
+	svb.add_child(btn_row)
+
+	var test_btn = Button.new()
+	test_btn.text = "⚡ TEST & EXTRACT"
+	test_btn.custom_minimum_size = Vector2(196, 44)
+	test_btn.focus_mode = Control.FOCUS_NONE
+	test_btn.add_theme_font_size_override("font_size", 14)
+	test_btn.add_theme_color_override("font_color", Color(1.0, 0.95, 0.86))
+	test_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 10, 2))
+	test_btn.add_theme_stylebox_override("hover", _h_style("crimson_glow", 10, 3))
+	test_btn.pressed.connect(_test_wire_combination)
+	btn_row.add_child(test_btn)
+
+	var rst_btn = Button.new()
+	rst_btn.text = "🔄 RESET"
+	rst_btn.custom_minimum_size = Vector2(106, 44)
+	rst_btn.focus_mode = Control.FOCUS_NONE
+	rst_btn.add_theme_font_size_override("font_size", 13)
+	rst_btn.add_theme_color_override("font_color", Color(1.0, 0.88, 0.45))
+	rst_btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 8, 2))
+	rst_btn.pressed.connect(_reset_wire_puzzle)
+	btn_row.add_child(rst_btn)
+
+	# Bottom Crimson Status Capsule
+	var st_pill = PanelContainer.new()
+	st_pill.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	st_pill.offset_left = -380; st_pill.offset_top = -54; st_pill.offset_right = 380; st_pill.offset_bottom = -14
+	st_pill.add_theme_stylebox_override("panel", _h_style("crimson_glow", 14, 2))
+	layout.add_child(st_pill)
+
+	wire_status_lbl = Label.new()
+	wire_status_lbl.text = "ⓘ सभी 5 तारों को सही टर्मिनल पोर्ट से जोड़ें, फिर 'TEST & EXTRACT' दबाएँ!"
+	wire_status_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wire_status_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	wire_status_lbl.add_theme_font_size_override("font_size", 14)
+	wire_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
+	st_pill.add_child(wire_status_lbl)
+
+func _open_wire_puzzle() -> void:
+	current_phase = Phase.WIRE_PUZZLE_OPEN
+	if CheckpointManager:
+		CheckpointManager.set_controls_suppressed(true)
+	if interact_btn: interact_btn.visible = false
+	if subtitle_panel: subtitle_panel.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_reset_wire_puzzle()
+	wire_overlay.visible = true
+
+func _reset_wire_puzzle() -> void:
+	wire_puzzle_locked = false
+	selected_wire_color = ""
+	wire_connections.clear()
+	for wd in WIRE_DEFS:
+		wire_connections[wd["id"]] = ""
+	wire_status_lbl.text = "ⓘ सभी 5 तारों को सही टर्मिनल पोर्ट से जोड़ें, फिर 'TEST & EXTRACT' दबाएँ!"
+	wire_status_lbl.add_theme_color_override("font_color", Color(0.98, 0.88, 0.64))
+	_refresh_wire_ui()
+
+func _on_wire_plug_pressed(wid: String) -> void:
+	if wire_puzzle_locked:
+		return
+	_play_click(1.25)
+	selected_wire_color = "" if selected_wire_color == wid else wid
+	_refresh_wire_ui()
+
+func _on_wire_port_pressed(pid: String) -> void:
+	if wire_puzzle_locked:
+		return
+	_play_click(1.1)
+	if selected_wire_color != "":
+		# Unplug any existing wire currently attached to pid
+		for k in wire_connections.keys():
+			if wire_connections[k] == pid:
+				wire_connections[k] = ""
+		wire_connections[selected_wire_color] = pid
+		selected_wire_color = ""
+	else:
+		# Allow tapping a connected port to unplug it cleanly
+		for k in wire_connections.keys():
+			if wire_connections[k] == pid:
+				wire_connections[k] = ""
+				selected_wire_color = k
+				break
+	_refresh_wire_ui()
+
+func _refresh_wire_ui() -> void:
+	for ch in wire_lines_layer.get_children():
+		ch.queue_free()
+
+	var linked_cnt: int = 0
+	for i in range(WIRE_DEFS.size()):
+		var wd = WIRE_DEFS[i]
+		var wid: String = wd["id"]
+		var pid: String = wire_connections.get(wid, "")
+		var btn: Button = wire_plug_btns[wid]
+		if selected_wire_color == wid:
+			btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 8, 3))
+		elif pid != "":
+			linked_cnt += 1
+			btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 8, 2))
+		else:
+			btn.add_theme_stylebox_override("normal", _h_style("obsidian", 8, 2))
+
+		if pid != "":
+			var p_idx: int = -1
+			for j in range(PORT_DEFS.size()):
+				if PORT_DEFS[j]["id"] == pid:
+					p_idx = j
+					break
+			if p_idx >= 0:
+				var y0: float = float(i) * 44.0 + 19.0
+				var y1: float = float(p_idx) * 44.0 + 19.0
+				var ln = Line2D.new()
+				ln.width = 5.0
+				ln.default_color = wd["col"]
+				ln.add_point(Vector2(124.0, y0))
+				ln.add_point(Vector2(150.0, y0))
+				ln.add_point(Vector2(172.0, y1))
+				ln.add_point(Vector2(198.0, y1))
+				wire_lines_layer.add_child(ln)
+
+	for j in range(PORT_DEFS.size()):
+		var pid: String = PORT_DEFS[j]["id"]
+		var tb: Button = wire_port_btns[pid]
+		var connected_w := ""
+		for k in wire_connections.keys():
+			if wire_connections[k] == pid:
+				connected_w = k
+				break
+		if connected_w != "":
+			tb.add_theme_stylebox_override("normal", _h_style("gold_plaque", 8, 2))
+			tb.text = "%s ✓\n[%s]" % [pid, connected_w]
+		elif selected_wire_color != "":
+			tb.add_theme_stylebox_override("normal", _h_style("crimson_glow", 8, 2))
+			tb.text = "%s\n➕ %s" % [pid, PORT_DEFS[j]["sub"]]
+		else:
+			tb.add_theme_stylebox_override("normal", _h_style("stone_slot", 8, 2))
+			tb.text = "%s\n%s" % [pid, PORT_DEFS[j]["sub"]]
+
+	wire_count_lbl.text = "🔋 WIRES: %d / 5 LINKED" % linked_cnt
+
+func _test_wire_combination() -> void:
+	if wire_puzzle_locked:
+		return
+	var linked_all = true
+	var wrong_list: Array[String] = []
+	for wd in WIRE_DEFS:
+		var wid: String = wd["id"]
+		var cur_p: String = wire_connections.get(wid, "")
+		if cur_p == "":
+			linked_all = false
+		elif cur_p != wd["target"]:
+			wrong_list.append(wid)
+
+	if not linked_all:
+		_play_click(0.65)
+		wire_status_lbl.text = "⚠️ पहले सभी 5 रंगों के तार किसी न किसी PORT से जोड़ें!"
+		wire_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.72, 0.30))
+		return
+
+	if wrong_list.size() > 0:
+		_play_click(0.55)
+		if audio_flicker and audio_flicker.stream: audio_flicker.play()
+		wire_status_lbl.text = "❌ शॉर्ट सर्किट! %d तार गलत जुड़े हैं (%s) — बाईं तरफ नियम देखें!" % [wrong_list.size(), ", ".join(wrong_list)]
+		wire_status_lbl.add_theme_color_override("font_color", Color(1.0, 0.38, 0.32))
+		return
+
+	# SUCCESS!
+	wire_puzzle_locked = true
+	battery_solved = true
+	_play_click(1.45)
+	if audio_engine_start and audio_engine_start.stream:
+		audio_engine_start.play()
+	wire_status_lbl.text = "🔋 PERFECT WIRING! एक्स्ट्रा बैटरी सुरक्षित निकल गई! ड्राइवर चाचा को दें..."
+	wire_status_lbl.add_theme_color_override("font_color", Color(0.45, 1.0, 0.58))
+	await get_tree().create_timer(1.5).timeout
+	wire_overlay.visible = false
+	_complete_battery_handover()
+
+func _complete_battery_handover() -> void:
+	current_phase = Phase.BATTERY_HANDOVER
+	if CheckpointManager:
+		CheckpointManager.set_controls_suppressed(true)
+	if dikki_beacon: dikki_beacon.visible = false
+	if car_spare_battery: car_spare_battery.visible = false
+	if car_boot_light: car_boot_light.light_energy = 0.0
+	if car_boot_pivot:
+		var tw_bc = create_tween()
+		tw_bc.tween_property(car_boot_pivot, "rotation_degrees:x", 0.0, 0.7)
+	if daksh_hand_battery:
+		daksh_hand_battery.visible = true
+
+	banner_label.text = "🔋 दक्ष बैटरी लेकर बस ड्राइवर चाचा के पास जा रहा है..."
+	status_badge_lbl.text = "🔧 BUS FIX"
+
+	# Move Camera cleanly to front-left of bus so player watches Daksh deliver battery & Bus recover!
+	var tw_cam = create_tween()
+	tw_cam.set_parallel(true)
+	tw_cam.tween_property(player_root, "position", Vector3(-2.65, 0.0, -7.85), 1.4)
+	tw_cam.tween_property(player_root, "rotation:y", -PI * 0.74, 1.4)
+	tw_cam.tween_property(cam, "position", Vector3(0.3, 0.45, 3.3), 1.4)
+
+	# Daksh walks cleanly around left side of bus front to Driver Uncle
+	var wp1 = Vector3(-1.85, 0.0, -5.85)
+	var goal_drv = pos_driver_out + Vector3(-0.78, 0.0, 0.08)
+	daksh_walking = true
+	standing_daksh.rotation.y = atan2(wp1.x - standing_daksh.position.x, wp1.z - standing_daksh.position.z)
+	var tw_dw = create_tween()
+	tw_dw.tween_property(standing_daksh, "position", wp1, 1.2)
+	tw_dw.tween_callback(func():
+		standing_daksh.rotation.y = atan2(goal_drv.x - standing_daksh.position.x, goal_drv.z - standing_daksh.position.z)
+	)
+	tw_dw.tween_property(standing_daksh, "position", goal_drv, 1.1)
+	await tw_dw.finished
+	daksh_walking = false
+	standing_daksh.rotation.y = atan2(standing_driver.position.x - standing_daksh.position.x, standing_driver.position.z - standing_daksh.position.z)
+	standing_driver.rotation.y = atan2(standing_daksh.position.x - standing_driver.position.x, standing_daksh.position.z - standing_driver.position.z)
+
+	_run_dialogue_sequence([
+		{
+			"speaker": "😎 दक्ष (DAKSH) — [बैटरी ड्राइवर चाचा को सौंपते हुए]",
+			"avatar": tex_avatar_daksh,
+			"color": Color(0.28, 0.95, 0.72),
+			"voice": "bj_give_bat_daksh",
+			"text": "\"चाचा, ये हमारी गाड़ी की एक्स्ट्रा बैटरी रख लो! अब बस स्टार्ट हो जाएगी और आप सभी यात्रियों को लेकर सुरक्षित निकल सकते हो!\""
+		},
+		{
+			"speaker": "🧑‍✈️ ड्राइवर चाचा (DRIVER) — [खुशी से बैटरी लगाते हुए]",
+			"avatar": tex_avatar_mission,
+			"color": Color(1.0, 0.72, 0.30),
+			"voice": "bj_give_bat_driver",
+			"text": "\"अरे वाह बेटा, भगवान तुम्हारा भला करे! लो बैटरी लग गई और बस भी चालू हो गई! तुम पांचों बच्चे भी भानगढ़ संभलकर जाना!\""
+		}
+	], _fix_bus_and_finish)
+
+func _fix_bus_and_finish() -> void:
+	if daksh_hand_battery:
+		daksh_hand_battery.visible = false
+	is_broken_down = false
+	for sp in smoke_puffs:
+		sp["node"].visible = false
+	for hl in hazard_lights:
+		hl.light_energy = 0.0
+	for ol in interior_lights:
+		ol.light_energy = 1.15
+	if hood_pivot:
+		var tw_h = create_tween()
+		tw_h.tween_property(hood_pivot, "rotation_degrees:x", 0.0, 0.7)
+	if audio_engine_start and audio_engine_start.stream:
+		audio_engine_start.play()
+	await get_tree().create_timer(0.85).timeout
+	if audio_horn and audio_horn.stream:
+		audio_horn.play()
+	# Fellow passengers head back into the fixed bus!
+	for p in standing_passengers:
+		var tw_p = create_tween()
+		tw_p.tween_property(p, "position", Vector3(-1.85, 0.0, -4.0), 1.4)
+		tw_p.tween_callback(func(): p.visible = false)
+	await get_tree().create_timer(1.5).timeout
+	_set_bus_door_open(false)
+	await get_tree().create_timer(0.6).timeout
+	_finish_chapter()
 
 func _finish_chapter() -> void:
 	current_phase = Phase.MISSION_COMPLETE
@@ -2598,14 +3268,14 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_V:
 			_toggle_view_mode()
-		elif event.keycode == KEY_E and current_phase == Phase.DISEMBARK_AND_EXPLORE:
+		elif event.keycode == KEY_E and current_phase in [Phase.DISEMBARK_AND_EXPLORE, Phase.DIKKI_PUZZLE_READY]:
 			_trigger_interaction()
-		elif event.keycode == KEY_F and current_phase == Phase.DISEMBARK_AND_EXPLORE:
+		elif event.keycode == KEY_F and current_phase in [Phase.DISEMBARK_AND_EXPLORE, Phase.DIKKI_PUZZLE_READY]:
 			flashlight_on = not flashlight_on
 			if player_flashlight: player_flashlight.visible = flashlight_on
 			_play_click(1.25)
 
-	if current_phase in [Phase.JUNGLE_DRIVE, Phase.DISEMBARK_AND_EXPLORE]:
+	if current_phase in [Phase.JUNGLE_DRIVE, Phase.DISEMBARK_AND_EXPLORE, Phase.DIKKI_PUZZLE_READY]:
 		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed and event.position.y > 110 and event.position.y < 540:
 				is_dragging_look = true
@@ -2635,7 +3305,7 @@ func _toggle_view_mode() -> void:
 	if current_phase in [Phase.BOARD_AND_DEPART, Phase.JUNGLE_DRIVE]:
 		seat_view_fp = not seat_view_fp
 		_apply_seat_camera()
-	elif current_phase == Phase.DISEMBARK_AND_EXPLORE:
+	elif current_phase in [Phase.DISEMBARK_AND_EXPLORE, Phase.DIKKI_PUZZLE_READY]:
 		is_first_person = not is_first_person
 		if player_visual:
 			player_visual.visible = not is_first_person
@@ -2700,15 +3370,20 @@ func _process(delta: float) -> void:
 	if friends_beacon and friends_beacon.visible:
 		friends_beacon.scale.x = 1.0 + sin(anim_time * 3.5) * 0.14
 		friends_beacon.scale.z = friends_beacon.scale.x
+	if dikki_beacon and dikki_beacon.visible:
+		dikki_beacon.scale.x = 1.0 + sin(anim_time * 3.5) * 0.14
+		dikki_beacon.scale.z = dikki_beacon.scale.x
 
 	if car_driving_in:
 		for cwm in car_wheel_meshes:
 			cwm.rotate_x(-delta * 18.0)
-	if reunion_walking:
+	if daksh_walking:
 		_animate_limbs(standing_daksh, anim_time, true)
-		_animate_limbs(standing_shivam, anim_time + 0.35, true)
-	elif current_phase == Phase.CAR_ARRIVAL_REUNION:
+	elif standing_daksh and standing_daksh.visible:
 		_animate_limbs(standing_daksh, anim_time, false)
+	if shivam_walking:
+		_animate_limbs(standing_shivam, anim_time + 0.35, true)
+	elif standing_shivam and standing_shivam.visible:
 		_animate_limbs(standing_shivam, anim_time, false)
 
 	# Phase-specific updates
@@ -2727,7 +3402,7 @@ func _process(delta: float) -> void:
 			elif drive_elapsed >= 14.5:
 				_trigger_breakdown_event()
 
-	elif current_phase == Phase.DISEMBARK_AND_EXPLORE:
+	elif current_phase in [Phase.DISEMBARK_AND_EXPLORE, Phase.DIKKI_PUZZLE_READY]:
 		_handle_explore_movement(delta)
 		_update_explore_prompts()
 
@@ -2821,13 +3496,30 @@ func _clamp_bus_and_forest_walk(pos: Vector3) -> Vector3:
 		elif m == d_top: p2.y = BUS_OUTSIDE_COLLIDER.position.y - 0.05
 		else: p2.y = BUS_OUTSIDE_COLLIDER.end.y + 0.05
 
+	if daksh_car and daksh_car.visible:
+		var local_c := daksh_car.to_local(Vector3(p2.x, 0.0, p2.y))
+		var suv_box := Rect2(-1.12, -2.35, 2.24, 4.55)
+		if suv_box.has_point(Vector2(local_c.x, local_c.z)):
+			var dx = (suv_box.position.x - 0.05) if local_c.x < 0.0 else (suv_box.end.x + 0.05)
+			var dz = (suv_box.position.y - 0.05) if local_c.z < 0.0 else (suv_box.end.y + 0.05)
+			if absf(local_c.x - dx) < absf(local_c.z - dz):
+				local_c.x = dx
+			else:
+				local_c.z = dz
+			var w_c := daksh_car.to_global(local_c)
+			p2 = Vector2(w_c.x, w_c.z)
+
 	return Vector3(p2.x, 0.0, p2.y)
 
 func _update_explore_prompts() -> void:
 	active_interact_id = ""
 	var p_txt = ""
 
-	if not player_exited_bus and player_pos.distance_to(Vector3(-0.9, BUS_FLOOR_Y, -4.0)) < 2.2:
+	if current_phase == Phase.DIKKI_PUZZLE_READY:
+		if player_pos.distance_to(pos_dikki_interact) < 3.4:
+			active_interact_id = "open_dikki_wires"
+			p_txt = "🔌 [E] डिक्की से बैटरी के वायर जोड़ें (MINI-GAME)"
+	elif not player_exited_bus and player_pos.distance_to(Vector3(-0.9, BUS_FLOOR_Y, -4.0)) < 2.2:
 		active_interact_id = "exit_door"
 		p_txt = "🚪 [E] बस से नीचे जंगल की सड़क पर उतरें"
 	elif player_exited_bus:
@@ -2873,3 +3565,5 @@ func _trigger_interaction() -> void:
 		_show_toast("🔧 इंजन से तेज़ भाप और काला धुआँ निकल रहा है — बस अब आगे एक इंच भी नहीं चल सकती!", 4.0)
 	elif active_interact_id == "talk_friends":
 		_start_stuck_convo()
+	elif active_interact_id == "open_dikki_wires":
+		_open_wire_puzzle()
