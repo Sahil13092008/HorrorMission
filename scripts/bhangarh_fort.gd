@@ -154,8 +154,10 @@ class BhangarhMinimap extends Control:
 
 		# Map Architectural Footprints (clipped nicely to inner circle)
 		var shapes = [
+			# Incoming Approach Road from SUV + Forest (South)
+			{"r": Rect2(-4.5, 28.0, 9.0, 52.0), "col": Color(0.16, 0.16, 0.18, 0.90)},
 			# Courtyard main flagstone street
-			{"r": Rect2(-4.2, -46.0, 8.4, 78.0), "col": Color(0.24, 0.21, 0.18, 0.88)},
+			{"r": Rect2(-4.2, -46.0, 8.4, 74.0), "col": Color(0.24, 0.21, 0.18, 0.88)},
 			# Left Temple Mandap + Shikhara
 			{"r": Rect2(-14.5, -6.5, 8.2, 9.0), "col": Color(0.58, 0.44, 0.28, 0.92)},
 			# Left Foreground Portico
@@ -179,10 +181,15 @@ class BhangarhMinimap extends Control:
 			var p0 = _world_to_map(rc.position.x, rc.position.y, c, map_scale)
 			var sz = rc.size * map_scale
 			var center_pt = p0 + sz * 0.5
-			if center_pt.distance_to(c) < r + 24.0:
+			if center_pt.distance_to(c) < r + 48.0:
 				var clamped_rect = Rect2(p0, sz)
-				if center_pt.distance_to(c) <= r - 6.0:
+				if center_pt.distance_to(c) <= r - 4.0 or (rc.position.x < 6.0 and rc.position.x + rc.size.x > -6.0):
 					draw_rect(clamped_rect, sh["col"], true)
+
+		# Parked Rescue SUV icon on incoming approach road
+		var suv_mp = _world_to_map(2.2, 30.0, c, map_scale)
+		if suv_mp.distance_to(c) < r - 6.0:
+			draw_rect(Rect2(suv_mp, Vector2(5.0, 8.0)), Color(0.18, 0.46, 0.78), true)
 
 		# Gate crossbar (Red if locked, soft green/gold if open)
 		var g0 = _world_to_map(-4.0, -40.0, c, map_scale)
@@ -257,43 +264,43 @@ func _ready() -> void:
 	_play_intro_sequence()
 
 # ==============================================================
-# 1. MOONLIT ARAVALLI ATMOSPHERE & AUDIO
+# 1. PITCH-BLACK HAUNTED ARAVALLI ATMOSPHERE & AUDIO (NO FORT LIGHTS!)
 # ==============================================================
 func _setup_moonlit_atmosphere() -> void:
 	var world_env = WorldEnvironment.new()
 	var env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.045, 0.070, 0.138)
+	env.background_color = Color(0.012, 0.015, 0.028)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.24, 0.31, 0.48)
-	env.ambient_light_energy = 0.78
+	env.ambient_light_color = Color(0.055, 0.070, 0.115)
+	env.ambient_light_energy = 0.14
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.11, 0.16, 0.28)
-	env.fog_density = 0.012
+	env.fog_light_color = Color(0.022, 0.028, 0.045)
+	env.fog_density = 0.030
 	env.glow_enabled = true
-	env.glow_intensity = 0.85
-	env.glow_bloom = 0.22
+	env.glow_intensity = 0.45
+	env.glow_bloom = 0.10
 	world_env.environment = env
 	add_child(world_env)
 
 	var moon_dir = DirectionalLight3D.new()
-	moon_dir.light_color = Color(0.66, 0.78, 1.0)
-	moon_dir.light_energy = 0.72
+	moon_dir.light_color = Color(0.55, 0.68, 0.92)
+	moon_dir.light_energy = 0.16
 	moon_dir.shadow_enabled = true
 	moon_dir.rotation_degrees = Vector3(-34.0, 28.0, 0.0)
 	add_child(moon_dir)
 
-	# Full Glowing Silver Moon in Upper-Left Midnight Sky (matching screenshots!)
+	# Faint pale distant moon silhouette behind night haze
 	var moon = CSGSphere3D.new()
-	moon.radius = 6.2
+	moon.radius = 5.4
 	moon.position = Vector3(-34.0, 44.0, -118.0)
-	moon.material = _create_mat(Color(0.92, 0.96, 1.0), 0.1, 0.0, Color(0.82, 0.90, 1.0), 4.2)
+	moon.material = _create_mat(Color(0.74, 0.80, 0.92), 0.3, 0.0, Color(0.65, 0.74, 0.90), 1.4)
 	add_child(moon)
 
 	var moon_halo = CSGSphere3D.new()
-	moon_halo.radius = 10.5
+	moon_halo.radius = 9.2
 	moon_halo.position = Vector3(-34.0, 44.0, -120.0)
-	moon_halo.material = _create_mat(Color(0.55, 0.70, 1.0), 0.5, 0.0, Color(0.45, 0.62, 0.95), 0.8, 0.16)
+	moon_halo.material = _create_mat(Color(0.32, 0.42, 0.64), 0.6, 0.0, Color(0.24, 0.34, 0.56), 0.35, 0.10)
 	add_child(moon_halo)
 
 func _load_audio_safe(path: String) -> AudioStream:
@@ -442,21 +449,23 @@ func _build_bhangarh_fort_world() -> void:
 	var mat_canvas = _create_mat(Color(0.34, 0.25, 0.18), 0.94)
 	var mat_brass = _create_mat(Color(0.84, 0.64, 0.24), 0.32, 0.85)
 	var mat_iron = _create_mat(Color(0.12, 0.12, 0.14), 0.55, 0.78)
-	var mat_flame = _create_mat(Color(1.0, 0.58, 0.18), 0.1, 0.0, Color(1.0, 0.48, 0.12), 5.2)
-	var mat_puddle = _create_mat(Color(0.08, 0.10, 0.14), 0.03, 0.88)
-	var mat_mist = _create_mat(Color(0.45, 0.54, 0.72), 0.9, 0.0, Color(0.22, 0.30, 0.48), 0.35, 0.22)
-	var mat_moss = _create_mat(Color(0.09, 0.16, 0.08), 0.94)
+	var mat_flame = _create_mat(Color(0.08, 0.08, 0.09), 0.90) # Unlit cold ash/soot (no fort lights!)
+	var mat_puddle = _create_mat(Color(0.05, 0.06, 0.09), 0.04, 0.88)
+	var mat_mist = _create_mat(Color(0.22, 0.28, 0.38), 0.95, 0.0, Color.BLACK, 0.0, 0.16)
+	var mat_moss = _create_mat(Color(0.05, 0.09, 0.05), 0.95)
+	var mat_forest_fol1 = _create_mat(Color(0.022, 0.055, 0.028), 0.95)
+	var mat_forest_fol2 = _create_mat(Color(0.015, 0.040, 0.022), 0.96)
 
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 1998
 
-	# --- GROUND & FLAGSTONE BAZAAR PATH ---
+	# --- GROUND, APPROACH ROAD & FLAGSTONE BAZAAR PATH ---
 	var ground = CSGBox3D.new()
-	ground.size = Vector3(130.0, 0.4, 150.0)
-	ground.position = Vector3(0.0, -0.2, -30.0)
+	ground.size = Vector3(190.0, 0.4, 220.0)
+	ground.position = Vector3(0.0, -0.2, -18.0)
 	ground.material = mat_dirt
 	w_root.add_child(ground)
-	_add_collider_box(w_root, Vector3(130.0, 1.0, 150.0), Vector3(0.0, -0.5, -30.0))
+	_add_collider_box(w_root, Vector3(190.0, 1.0, 220.0), Vector3(0.0, -0.5, -18.0))
 
 	# Uneven flagstone slabs down the main bazaar avenue
 	for zi in range(28):
@@ -470,7 +479,7 @@ func _build_bhangarh_fort_world() -> void:
 			slab.material = mat_flagstone
 			w_root.add_child(slab)
 
-	# Damp moonlit puddle reflecting torches!
+	# Damp moonlit puddle
 	var puddle = CSGCylinder3D.new()
 	puddle.radius = 1.95; puddle.height = 0.015
 	puddle.scale = Vector3(1.15, 1.0, 1.45)
@@ -478,10 +487,131 @@ func _build_bhangarh_fort_world() -> void:
 	puddle.material = mat_puddle
 	w_root.add_child(puddle)
 
-	# Boundary stone walls around southern entry so player stays inside Courtyard
-	_add_collider_box(w_root, Vector3(44.0, 4.0, 1.5), Vector3(0.0, 2.0, 32.5))
-	_add_collider_box(w_root, Vector3(1.5, 6.0, 90.0), Vector3(-18.0, 3.0, -10.0))
-	_add_collider_box(w_root, Vector3(1.5, 6.0, 90.0), Vector3(18.0, 3.0, -10.0))
+	# Boundary colliders keeping player inside Courtyard + Southern Approach Road
+	_add_collider_box(w_root, Vector3(24.0, 4.0, 1.5), Vector3(0.0, 2.0, 48.0))
+	_add_collider_box(w_root, Vector3(1.5, 6.0, 108.0), Vector3(-17.5, 3.0, 2.0))
+	_add_collider_box(w_root, Vector3(1.5, 6.0, 108.0), Vector3(17.5, 3.0, 2.0))
+
+	# Overgrown Broken Stone Perimeter Walls separating ruins from surrounding forest
+	for sx in [-1.0, 1.0]:
+		for wi in range(11):
+			var bz = 24.0 - float(wi) * 6.2
+			var bwall = CSGBox3D.new()
+			bwall.size = Vector3(0.85, rng.randf_range(1.6, 3.4), 5.6)
+			bwall.position = Vector3(sx * 16.8, bwall.size.y * 0.5, bz)
+			bwall.material = mat_wall
+			w_root.add_child(bwall)
+
+	# INCOMING APPROACH ROAD WE DROVE IN ON (Z = +28 down to +82, curving through forest!)
+	var mat_asphalt = _create_stone_pbr(Color(0.07, 0.07, 0.085), 0.16, 2.8, 0.90)
+	var mat_dash = _create_mat(Color(0.62, 0.50, 0.18), 0.78)
+	var mat_edge = _create_mat(Color(0.55, 0.55, 0.58), 0.80)
+	for ri in range(8):
+		var z0 = 28.0 + float(ri) * 7.0
+		var z1 = z0 + 7.0
+		var zc = (z0 + z1) * 0.5
+		var x0 = 0.0 if z0 < 48.0 else pow((z0 - 48.0) * 0.14, 2.0) * 2.5
+		var x1 = 0.0 if z1 < 48.0 else pow((z1 - 48.0) * 0.14, 2.0) * 2.5
+		var xc = (x0 + x1) * 0.5
+		var r_ang = atan2(x1 - x0, z1 - z0)
+		var r_seg = Node3D.new()
+		r_seg.position = Vector3(xc, 0.0, zc)
+		r_seg.rotation.y = r_ang
+		w_root.add_child(r_seg)
+
+		var a_box = CSGBox3D.new()
+		a_box.size = Vector3(9.0, 0.08, 7.6)
+		a_box.position = Vector3(0.0, 0.02, 0.0)
+		a_box.material = mat_asphalt
+		r_seg.add_child(a_box)
+
+		var rd_dash = CSGBox3D.new()
+		rd_dash.size = Vector3(0.16, 0.02, 3.2)
+		rd_dash.position = Vector3(0.0, 0.065, 0.0)
+		rd_dash.material = mat_dash
+		r_seg.add_child(rd_dash)
+
+		for side in [-1.0, 1.0]:
+			var ed = CSGBox3D.new()
+			ed.size = Vector3(0.14, 0.02, 7.4)
+			ed.position = Vector3(side * 4.1, 0.065, 0.0)
+			ed.material = mat_edge
+			r_seg.add_child(ed)
+
+	# PARKED DARK-BLUE RESCUE SUV RIGHT ON THE APPROACH ROAD BEHIND US!
+	var suv = _build_parked_suv(mat_iron)
+	suv.position = Vector3(2.9, 0.06, 31.6)
+	suv.rotation_degrees = Vector3(0.0, -14.0, 0.0)
+	w_root.add_child(suv)
+	_add_collider_box(w_root, Vector3(2.2, 2.0, 4.8), Vector3(2.9, 1.0, 31.6))
+
+	# DENSE SURROUNDING HAUNTED ARAVALLI FOREST (Left, Right, South, Road & Hilltop!)
+	for ti in range(185):
+		var tx: float
+		var tz: float
+		if ti < 65:
+			# Left jungle flanking ruins & approach road (-18.5 to -62)
+			tx = -rng.randf_range(18.5, 62.0)
+			tz = rng.randf_range(-65.0, 78.0)
+		elif ti < 130:
+			# Right jungle flanking ruins & approach road (+18.5 to +62)
+			tx = rng.randf_range(18.5, 62.0)
+			tz = rng.randf_range(-65.0, 78.0)
+		elif ti < 160:
+			# Southern approach road edges (strictly off the curved asphalt!)
+			var r_z = rng.randf_range(30.0, 82.0)
+			var r_cx = 0.0 if r_z < 48.0 else pow((r_z - 48.0) * 0.14, 2.0) * 2.5
+			var s_sign = -1.0 if ti % 2 == 0 else 1.0
+			tx = r_cx + s_sign * rng.randf_range(6.4, 18.0)
+			tz = r_z
+		else:
+			# Hilltop & mid-slope forest behind the temple/palace
+			tx = rng.randf_range(-66.0, 66.0)
+			tz = rng.randf_range(-88.0, -48.0)
+			if absf(tx) < 10.0:
+				tx += 18.0 if tx >= 0.0 else -18.0
+
+		var ty = 0.0 if tz > -50.0 else clampf((-tz - 50.0) * 0.42, 0.0, 20.0)
+		var th = rng.randf_range(7.2, 14.5)
+		var tr = rng.randf_range(0.24, 0.46)
+		var tree_root = Node3D.new()
+		tree_root.position = Vector3(tx, ty, tz)
+		w_root.add_child(tree_root)
+
+		var trunk = CSGCylinder3D.new()
+		trunk.radius = tr; trunk.height = th
+		trunk.position = Vector3(0.0, th * 0.48, 0.0)
+		trunk.material = mat_wood
+		tree_root.add_child(trunk)
+
+		for bi in range(2):
+			var br = CSGCylinder3D.new()
+			br.radius = tr * 0.48; br.height = th * 0.45
+			br.position = Vector3((-1.0 if bi == 0 else 1.0) * 1.1, th * 0.72, 0.0)
+			br.rotation_degrees = Vector3(rng.randf_range(-12, 12), rng.randf_range(0, 180), (-36.0 if bi == 0 else 36.0))
+			br.material = mat_wood
+			tree_root.add_child(br)
+
+		var canopy = CSGSphere3D.new()
+		canopy.radius = rng.randf_range(2.2, 3.8)
+		canopy.scale = Vector3(1.25, 0.88, 1.25)
+		canopy.position = Vector3(0.0, th * 0.88, 0.0)
+		canopy.material = mat_forest_fol1 if ti % 2 == 0 else mat_forest_fol2
+		tree_root.add_child(canopy)
+
+	# Scattered Jungle Boulders & Moss Bushes around sides & approach road
+	for bi in range(85):
+		var bx = rng.randf_range(-34.0, 34.0)
+		var bz = rng.randf_range(-42.0, 72.0)
+		var road_cx = 0.0 if bz < 48.0 else pow((bz - 48.0) * 0.14, 2.0) * 2.5
+		if absf(bx - road_cx) < 6.0 or (bz < 28.0 and absf(bx) < 15.8):
+			continue
+		var boulder = CSGSphere3D.new()
+		boulder.radius = rng.randf_range(0.6, 1.65)
+		boulder.scale = Vector3(rng.randf_range(0.9, 1.4), rng.randf_range(0.6, 0.9), rng.randf_range(0.9, 1.4))
+		boulder.position = Vector3(bx, 0.25, bz)
+		boulder.material = mat_dark_stone if bi % 2 == 0 else mat_moss
+		w_root.add_child(boulder)
 
 	# Foreground low ruined brick walls + earthen pots (matching bottom foreground)
 	for side in [-1.0, 1.0]:
@@ -522,18 +652,17 @@ func _build_bhangarh_fort_world() -> void:
 	fp_roof.material = mat_stone
 	fg_port.add_child(fp_roof)
 
-	# Hanging warm lantern
+	# Hanging unlit iron lantern
 	var l_chain = CSGCylinder3D.new()
 	l_chain.radius = 0.02; l_chain.height = 0.75
 	l_chain.position = Vector3(1.5, 3.20, 0.5)
 	l_chain.material = mat_iron
 	fg_port.add_child(l_chain)
-	var lan_glow = CSGSphere3D.new()
-	lan_glow.radius = 0.16
+	var lan_glow = CSGBox3D.new()
+	lan_glow.size = Vector3(0.22, 0.30, 0.22)
 	lan_glow.position = Vector3(1.5, 2.75, 0.5)
-	lan_glow.material = mat_flame
+	lan_glow.material = mat_iron
 	fg_port.add_child(lan_glow)
-	_add_warm_fire_light(fg_port, Vector3(1.7, 2.7, 0.5), Color(1.0, 0.62, 0.20), 6.0, 14.0, 0.4)
 
 	# Hanging crimson Trishul Banner
 	var mat_ban = StandardMaterial3D.new()
@@ -620,8 +749,6 @@ func _build_bhangarh_fort_world() -> void:
 	bell_cone.material = mat_brass
 	bell_pivot.add_child(bell_cone)
 
-	_add_warm_fire_light(temple, Vector3(1.2, 2.4, 0.0), Color(1.0, 0.56, 0.16), 7.5, 16.0, 1.2)
-
 	# --- RIGHT CIRCULAR STONE WELL (KUAN) + HANGING PULLEY ---
 	var well = Node3D.new()
 	well.position = Vector3(5.4, 0.0, 12.5)
@@ -656,18 +783,17 @@ func _build_bhangarh_fort_world() -> void:
 	w_bucket.material = mat_iron
 	well.add_child(w_bucket)
 
-	# Fire Brazier near Well casting flickering orange glow on Well & Fort Key!
+	# Cold unlit rusted iron brazier near Well (no fire light in abandoned fort!)
 	var br_well = CSGCylinder3D.new()
 	br_well.radius = 0.36; br_well.height = 1.15
 	br_well.position = Vector3(2.3, 0.58, -1.8)
 	br_well.material = mat_iron
 	well.add_child(br_well)
 	var br_fire = CSGSphere3D.new()
-	br_fire.radius = 0.28
-	br_fire.position = Vector3(2.3, 1.25, -1.8)
+	br_fire.radius = 0.25
+	br_fire.position = Vector3(2.3, 1.20, -1.8)
 	br_fire.material = mat_flame
 	well.add_child(br_fire)
-	_add_warm_fire_light(well, Vector3(2.3, 1.55, -1.8), Color(1.0, 0.52, 0.14), 7.0, 15.0, 2.3)
 
 	# --- TWO-STORY RUINED BAZAAR HAVELIS (LEFT & RIGHT) ---
 	var haveli_specs = [
@@ -720,10 +846,6 @@ func _build_bhangarh_fort_world() -> void:
 			raft.rotation_degrees = Vector3(0.0, rng.randf_range(-6.0, 6.0), rng.randf_range(-8.0, 5.0))
 			raft.material = mat_wood
 			hav.add_child(raft)
-
-		# Warm flickering interior brazier/lantern in select shops
-		if rng.randf() < 0.72:
-			_add_warm_fire_light(hav, Vector3(0.8, 2.2, rng.randf_range(-2.0, 2.0)), Color(1.0, 0.54, 0.16), 4.8, 12.0, rng.randf_range(0.0, 5.0))
 
 	# --- BAZAAR MARKET STALLS, CLAY POTS & SPOKED WOODEN CART ---
 	var stall_positions = [Vector3(-5.0, 0.0, 7.6), Vector3(5.6, 0.0, 2.6)]
@@ -806,11 +928,10 @@ func _build_bhangarh_fort_world() -> void:
 		tor_stand.material = mat_iron
 		gate_root.add_child(tor_stand)
 		var t_flame = CSGSphere3D.new()
-		t_flame.radius = 0.34
-		t_flame.position = Vector3(sx * 4.5, 1.78, 3.2)
+		t_flame.radius = 0.28
+		t_flame.position = Vector3(sx * 4.5, 1.72, 3.2)
 		t_flame.material = mat_flame
 		gate_root.add_child(t_flame)
-		_add_warm_fire_light(gate_root, Vector3(sx * 4.5, 2.1, 3.5), Color(1.0, 0.56, 0.16), 8.5, 18.0, sx + 2.0)
 
 	# Upper Gateway Arch Lintel
 	var g_lintel = CSGBox3D.new()
@@ -901,26 +1022,20 @@ func _build_bhangarh_fort_world() -> void:
 		dome.material = mat_stone
 		palace.add_child(dome)
 
-	# Glowing Warm Orange Palace Windows & Arches (exact warm hilltop glow!)
-	var mat_win_glow = _create_mat(Color(1.0, 0.68, 0.24), 0.1, 0.0, Color(1.0, 0.56, 0.14), 4.8)
+	# Dark Hollow Unlit Palace Windows & Arches (spooky abandoned silhouette!)
+	var mat_win_dark = _create_mat(Color(0.012, 0.012, 0.018), 0.95)
 	for wx in range(-36, 40, 6):
 		var win1 = CSGBox3D.new()
-		win1.size = Vector3(1.6, 2.4, 0.3)
+		win1.size = Vector3(1.6, 2.4, 0.35)
 		win1.position = Vector3(float(wx), 5.2, 4.1)
-		win1.material = mat_win_glow
+		win1.material = mat_win_dark
 		palace.add_child(win1)
 	for wx in range(-18, 28, 6):
 		var win2 = CSGBox3D.new()
-		win2.size = Vector3(1.5, 2.2, 0.3)
+		win2.size = Vector3(1.5, 2.2, 0.35)
 		win2.position = Vector3(float(wx) + 4.0, 12.2, 1.8)
-		win2.material = mat_win_glow
+		win2.material = mat_win_dark
 		palace.add_child(win2)
-	var p_center_glow = OmniLight3D.new()
-	p_center_glow.light_color = Color(1.0, 0.58, 0.20)
-	p_center_glow.light_energy = 16.0
-	p_center_glow.omni_range = 65.0
-	p_center_glow.position = Vector3(2.0, 12.0, 10.0)
-	palace.add_child(p_center_glow)
 
 	# Dead gnarled trees flanking the courtyard skyline
 	for tp in [Vector3(-15.5, 0.0, 10.0), Vector3(-16.0, 0.0, -14.0), Vector3(15.5, 0.0, -16.0)]:
@@ -938,7 +1053,7 @@ func _build_bhangarh_fort_world() -> void:
 			w_root.add_child(br)
 
 	# --- INTERACTIVE PICKUPS & SECRETS IN COURTYARD ---
-	# 1. Ancient Brass Fort Key on Stone Well rim / Crate
+	# 1. Ancient Brass Fort Key on Stone Well rim (catches flashlight glints!)
 	pickup_key_node = Node3D.new()
 	pickup_key_node.position = Vector3(5.4, 1.12, 11.1)
 	w_root.add_child(pickup_key_node)
@@ -951,10 +1066,6 @@ func _build_bhangarh_fort_world() -> void:
 	k_shaft.position = Vector3(0.0, 0.0, 0.25)
 	k_shaft.material = mat_brass
 	pickup_key_node.add_child(k_shaft)
-	var k_glow = OmniLight3D.new()
-	k_glow.light_color = Color(1.0, 0.84, 0.30)
-	k_glow.light_energy = 2.6; k_glow.omni_range = 3.5
-	pickup_key_node.add_child(k_glow)
 
 	# 2. First Aid Medkit on Left Bazaar Crate
 	pickup_med_node = Node3D.new()
@@ -975,7 +1086,7 @@ func _build_bhangarh_fort_world() -> void:
 	w_root.add_child(pickup_pot_node)
 	var fl = CSGCylinder3D.new()
 	fl.radius = 0.11; fl.height = 0.34
-	fl.material = _create_mat(Color(0.32, 0.72, 0.92), 0.15, 0.1, Color(0.24, 0.65, 0.92), 1.4, 0.82)
+	fl.material = _create_mat(Color(0.32, 0.72, 0.92), 0.15, 0.1, Color.BLACK, 0.0, 0.85)
 	pickup_pot_node.add_child(fl)
 
 	interactables = [
@@ -986,8 +1097,41 @@ func _build_bhangarh_fort_world() -> void:
 		{"id": "gate", "pos": Vector3(0.0, 0.0, -37.2), "radius": 4.8, "prompt": "[E / TAP] 🏛️ मुख्य किला द्वार खोलें", "active": true}
 	]
 
+func _build_parked_suv(mat_iron: Material) -> Node3D:
+	var s_root = Node3D.new()
+	var mat_car = _create_mat(Color(0.06, 0.12, 0.22), 0.30, 0.55)
+	var mat_glass = _create_mat(Color(0.06, 0.10, 0.14), 0.12, 0.2, Color.BLACK, 0.0, 0.72)
+	var mat_chrome = _create_mat(Color(0.62, 0.65, 0.70), 0.25, 0.85)
+	var mat_tire = _create_mat(Color(0.04, 0.04, 0.05), 0.92)
+
+	var body_low = CSGBox3D.new()
+	body_low.size = Vector3(1.94, 0.72, 4.35); body_low.position = Vector3(0.0, 0.72, 0.0); body_low.material = mat_car
+	s_root.add_child(body_low)
+	var cabin = CSGBox3D.new()
+	cabin.size = Vector3(1.78, 0.66, 2.75); cabin.position = Vector3(0.0, 1.36, 0.42); cabin.material = mat_car
+	s_root.add_child(cabin)
+	var ws = CSGBox3D.new()
+	ws.size = Vector3(1.66, 0.56, 0.05); ws.position = Vector3(0.0, 1.34, -0.96); ws.rotation_degrees = Vector3(-24.0, 0.0, 0.0); ws.material = mat_glass
+	s_root.add_child(ws)
+	var spare = CSGCylinder3D.new()
+	spare.radius = 0.34; spare.height = 0.22; spare.rotation_degrees = Vector3(90.0, 0.0, 0.0); spare.position = Vector3(0.0, 0.92, 2.25); spare.material = mat_tire
+	s_root.add_child(spare)
+	for sx in [-0.82, 0.82]:
+		var rail = CSGCylinder3D.new()
+		rail.radius = 0.025; rail.height = 2.4; rail.rotation_degrees = Vector3(90.0, 0.0, 0.0); rail.position = Vector3(sx, 1.72, 0.45); rail.material = mat_chrome
+		s_root.add_child(rail)
+	for wx in [-0.96, 0.96]:
+		for wz in [-1.35, 1.35]:
+			var w = CSGCylinder3D.new()
+			w.radius = 0.37; w.height = 0.24; w.rotation_degrees = Vector3(0.0, 0.0, 90.0); w.position = Vector3(wx, 0.37, wz); w.material = mat_tire
+			s_root.add_child(w)
+			var r = CSGCylinder3D.new()
+			r.radius = 0.20; r.height = 0.26; r.rotation_degrees = Vector3(0.0, 0.0, 90.0); r.position = Vector3(wx, 0.37, wz); r.material = mat_iron
+			s_root.add_child(r)
+	return s_root
+
 # ==============================================================
-# 4. PLAYER RIG & 4 FRIENDS IN COURTYARD
+# 4. PLAYER RIG & ALL 4 FRIENDS WITH FLASHLIGHTS IN COURTYARD
 # ==============================================================
 func _build_player_rig() -> void:
 	player_body = CharacterBody3D.new()
@@ -1011,33 +1155,52 @@ func _build_player_rig() -> void:
 	cam.fov = 72.0
 	cam_pivot.add_child(cam)
 
+	# Visible 3D Handheld Torch + Strong Shadow-Casting Flashlight Beam
+	var p_torch = CSGCylinder3D.new()
+	p_torch.radius = 0.032; p_torch.height = 0.24
+	p_torch.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	p_torch.position = Vector3(0.24, -0.20, -0.32)
+	p_torch.material = _create_mat(Color(0.14, 0.14, 0.16), 0.4, 0.8)
+	cam_pivot.add_child(p_torch)
+
 	flashlight = SpotLight3D.new()
-	flashlight.light_color = Color(1.0, 0.95, 0.85)
-	flashlight.light_energy = 7.5
-	flashlight.spot_range = 38.0
+	flashlight.light_color = Color(1.0, 0.96, 0.88)
+	flashlight.light_energy = 14.5
+	flashlight.spot_range = 46.0
 	flashlight.spot_angle = 36.0
-	flashlight.position = Vector3(0.22, -0.14, -0.18)
+	flashlight.spot_attenuation = 0.72
+	flashlight.shadow_enabled = true
+	flashlight.position = Vector3(0.24, -0.20, -0.44)
 	cam_pivot.add_child(flashlight)
 
 func _build_friends_in_courtyard() -> void:
 	var specs = [
-		{"who": "sahil", "pos": Vector3(-2.6, 0.0, 21.8), "yaw": 0.35},
-		{"who": "aashu", "pos": Vector3(2.4, 0.0, 21.5), "yaw": -0.35},
-		{"who": "daksh", "pos": Vector3(-1.8, 0.0, 24.4), "yaw": 0.2},
-		{"who": "shivam", "pos": Vector3(2.8, 0.0, 24.2), "yaw": -0.4}
+		{"who": "sahil",  "pos": Vector3(-2.6, 0.0, 21.8), "yaw": PI - 0.30, "phase": 0.0},
+		{"who": "aashu",  "pos": Vector3(2.4,  0.0, 21.5), "yaw": PI + 0.32, "phase": 1.6},
+		{"who": "daksh",  "pos": Vector3(-2.2, 0.0, 24.4), "yaw": PI - 0.55, "phase": 3.1},
+		{"who": "shivam", "pos": Vector3(2.8,  0.0, 24.2), "yaw": PI + 0.52, "phase": 4.4}
 	]
 	for sp in specs:
 		var m = _build_person_model(sp["who"])
 		m.position = sp["pos"]
 		m.rotation.y = sp["yaw"]
 		add_child(m)
-		friends_data.append({"node": m, "pos": sp["pos"]})
+		friends_data.append({
+			"node": m,
+			"pos": sp["pos"],
+			"base_yaw": sp["yaw"],
+			"phase": sp["phase"],
+			"torch_pivot": m.get_node_or_null("TorchPivot"),
+			"head": m.get_node_or_null("Head")
+		})
 
 func _build_person_model(who: String) -> Node3D:
 	var root = Node3D.new()
 	var mat_skin = _create_mat(Color(0.84, 0.66, 0.52), 0.72)
 	var mat_dark = _create_mat(Color(0.08, 0.08, 0.10), 0.85)
 	var mat_shoe = _create_mat(Color(0.14, 0.14, 0.16), 0.75)
+	var mat_torch = _create_mat(Color(0.14, 0.14, 0.16), 0.4, 0.8)
+	var mat_lens = _create_mat(Color(1.0, 0.96, 0.86), 0.1, 0.0, Color(1.0, 0.94, 0.80), 4.0)
 
 	var mat_shirt: StandardMaterial3D
 	var mat_pants: StandardMaterial3D
@@ -1058,18 +1221,53 @@ func _build_person_model(who: String) -> Node3D:
 		mat_pants = _create_mat(Color(0.20, 0.22, 0.26), 0.84)
 
 	var head = CSGBox3D.new()
+	head.name = "Head"
 	head.size = Vector3(0.26, 0.28, 0.26); head.position = Vector3(0.0, 1.54, 0.0); head.material = mat_skin
 	root.add_child(head)
 	for ex in [-0.058, 0.058]:
 		var eye = CSGBox3D.new(); eye.size = Vector3(0.04, 0.03, 0.015); eye.position = Vector3(ex, 0.02, 0.132); eye.material = mat_dark
 		head.add_child(eye)
-	var hair = CSGBox3D.new(); hair.size = Vector3(0.29, 0.11, 0.29); hair.position = Vector3(0.0, 1.69, 0.0); hair.material = mat_hair
-	root.add_child(hair)
+	var hair = CSGBox3D.new(); hair.size = Vector3(0.29, 0.11, 0.29); hair.position = Vector3(0.0, 0.15, 0.0); hair.material = mat_hair
+	head.add_child(hair)
 	var torso = CSGBox3D.new(); torso.size = Vector3(0.42, 0.56, 0.24); torso.position = Vector3(0.0, 1.10, 0.0); torso.material = mat_shirt
 	root.add_child(torso)
-	for ax in [-0.27, 0.27]:
-		var arm = CSGBox3D.new(); arm.size = Vector3(0.12, 0.48, 0.12); arm.position = Vector3(ax, 1.09, 0.0); arm.material = mat_shirt
-		root.add_child(arm)
+
+	var arm_l = CSGBox3D.new(); arm_l.size = Vector3(0.12, 0.48, 0.12); arm_l.position = Vector3(-0.27, 1.09, 0.0); arm_l.material = mat_shirt
+	root.add_child(arm_l)
+
+	# Right arm raised forward holding a 3D Torch + real SpotLight3D Flashlight!
+	var arm_r_piv = Node3D.new()
+	arm_r_piv.position = Vector3(0.27, 1.30, 0.0)
+	arm_r_piv.rotation.x = -1.35
+	root.add_child(arm_r_piv)
+	var arm_r = CSGBox3D.new(); arm_r.size = Vector3(0.12, 0.46, 0.12); arm_r.position = Vector3(0.0, -0.22, 0.0); arm_r.material = mat_shirt
+	arm_r_piv.add_child(arm_r)
+
+	var torch_piv = Node3D.new()
+	torch_piv.name = "TorchPivot"
+	torch_piv.position = Vector3(0.27, 1.18, 0.42)
+	torch_piv.rotation.y = PI # SpotLight3D -Z faces +Z (character forward!)
+	root.add_child(torch_piv)
+
+	var torch_cyl = CSGCylinder3D.new()
+	torch_cyl.radius = 0.032; torch_cyl.height = 0.22
+	torch_cyl.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	torch_cyl.material = mat_torch
+	torch_piv.add_child(torch_cyl)
+
+	var torch_lens = CSGSphere3D.new()
+	torch_lens.radius = 0.034; torch_lens.position = Vector3(0.0, 0.0, -0.11); torch_lens.material = mat_lens
+	torch_piv.add_child(torch_lens)
+
+	var spot = SpotLight3D.new()
+	spot.light_color = Color(0.95, 0.96, 1.0)
+	spot.light_energy = 10.5
+	spot.spot_range = 34.0
+	spot.spot_angle = 28.0
+	spot.spot_attenuation = 0.8
+	spot.position = Vector3(0.0, 0.0, -0.14)
+	torch_piv.add_child(spot)
+
 	for lx in [-0.12, 0.12]:
 		var leg = CSGBox3D.new(); leg.size = Vector3(0.15, 0.70, 0.16); leg.position = Vector3(lx, 0.45, 0.0); leg.material = mat_pants
 		root.add_child(leg)
@@ -1369,7 +1567,7 @@ func _build_ui() -> void:
 # 6. GAMEPLAY, INTERACTION, VOICE & PHYSICS
 # ==============================================================
 func _play_intro_sequence() -> void:
-	_show_bubble("🎒 साहिल (SAHIL)", tex_avatar_sahil, Color(1.0, 0.82, 0.42), "bf_arrive_sahil", "\"यार ये जगह तो बिल्कुल भूतिया लग रही है! ऊपर पहाड़ी पर पूरा किला जलती मशालों से चमक रहा है—और सामने ये खंडहर बाज़ार!\"")
+	_show_bubble("🎒 साहिल (SAHIL)", tex_avatar_sahil, Color(1.0, 0.82, 0.42), "bf_arrive_sahil", "\"यार यहाँ तो बिल्कुल घुप्प अंधेरा है, एक भी लाइट नहीं है! सब लोग अपनी-अपनी टॉर्च चालू रखो, चारों तरफ सिर्फ घना जंगल और खंडहर हैं!\"")
 	await get_tree().create_timer(6.2).timeout
 	if not stage_complete and not has_fort_key:
 		_show_bubble("👓 आशुतोष (AASHUTOSH)", tex_avatar_aashu, Color(0.45, 0.82, 1.0), "bf_temple_aashu", "\"ध्यान से देखना भाई लोग, इसी मंदिर और कुएं के पास किले के गुप्त तहखाने की चाबी मिल सकती है! ऊपर मैप और कम्पास पर नज़र रखना!\"")
@@ -1496,11 +1694,18 @@ func _physics_process(delta: float) -> void:
 		toast_timer -= delta
 		if toast_timer <= 0.0 and toast_panel: toast_panel.visible = false
 
-	# Flicker all fire braziers & hanging lanterns smoothly
-	for fl in flickering_lights:
-		var l: OmniLight3D = fl["light"]
-		var ph: float = fl["phase"]
-		l.light_energy = fl["base"] * (0.86 + 0.14 * sin(anim_time * 9.0 + ph) * cos(anim_time * 17.0 + ph))
+	# Sweep all 4 friends' flashlights nervously across the pitch-black ruins & forest!
+	for f in friends_data:
+		var fn: Node3D = f["node"]
+		var ph: float = f.get("phase", 0.0)
+		var sweep = sin(anim_time * 0.85 + ph) * 0.48
+		fn.rotation.y = f.get("base_yaw", PI) + sweep
+		var tp: Node3D = f.get("torch_pivot", null)
+		if tp:
+			tp.rotation.x = sin(anim_time * 1.4 + ph) * 0.14 - 0.05
+		var hd: Node3D = f.get("head", null)
+		if hd:
+			hd.rotation.y = sweep * 0.35
 
 	if pickup_key_node and pickup_key_node.visible:
 		pickup_key_node.rotation.y += delta * 2.2
