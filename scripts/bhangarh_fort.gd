@@ -8,8 +8,8 @@ extends Node3D
 #   Top-Left Portrait/HP/Stamina HUD & Bottom-Left 4-Slot Hotbar!
 # ==============================================================
 
-const WALK_SPEED: float = 4.2
-const SPRINT_SPEED: float = 6.8
+const WALK_SPEED: float = 5.6
+const SPRINT_SPEED: float = 9.2
 const GRAVITY: float = 14.0
 
 # --- PLAYER & CAMERA ---
@@ -34,8 +34,8 @@ var has_fort_key: bool = false
 var gate_unlocked: bool = false
 var stage_complete: bool = false
 var active_slot: int = 1
-var current_objective: String = "Find the Fort Key near the Stone Well & unlock the Main Gate."
-var objective_target: Vector3 = Vector3(5.4, 0.0, 12.5) # Starts pointing toward the Well/Key!
+var current_objective: String = "Search the East Baori Stepwell for the Fort Key & explore ruins."
+var objective_target: Vector3 = Vector3(34.0, 0.0, -54.0) # East Ruined Baori Stepwell!
 
 var interactables: Array[Dictionary] = []
 var friends_data: Array[Dictionary] = []
@@ -145,63 +145,73 @@ class BhangarhMinimap extends Control:
 	func _draw() -> void:
 		var r = minf(size.x, size.y) * 0.5 - 4.0
 		var c = size * 0.5
-		var map_scale = 2.15
+		var map_scale = 0.88
 
 		# Circular Obsidian Stone Backing
 		draw_circle(c, r, Color(0.055, 0.045, 0.05, 0.92))
 		draw_arc(c, r * 0.66, 0.0, TAU, 48, Color(0.32, 0.25, 0.16, 0.35), 1.0)
 		draw_arc(c, r * 0.33, 0.0, TAU, 40, Color(0.32, 0.25, 0.16, 0.28), 1.0)
 
-		# Map Architectural Footprints (clipped nicely to inner circle)
+		# 5x Bigger Bhangarh Ruined City Footprints
 		var shapes = [
-			# Incoming Approach Road from SUV + Forest (South)
-			{"r": Rect2(-4.5, 28.0, 9.0, 52.0), "col": Color(0.16, 0.16, 0.18, 0.90)},
-			# Courtyard main flagstone street
-			{"r": Rect2(-4.2, -46.0, 8.4, 74.0), "col": Color(0.24, 0.21, 0.18, 0.88)},
-			# Left Temple Mandap + Shikhara
-			{"r": Rect2(-14.5, -6.5, 8.2, 9.0), "col": Color(0.58, 0.44, 0.28, 0.92)},
-			# Left Foreground Portico
+			# Incoming Approach Road (South)
+			{"r": Rect2(-4.5, 28.0, 9.0, 56.0), "col": Color(0.16, 0.16, 0.18, 0.90)},
+			# Main Johari Bazaar Flagstone Spine (South to North Fort Gate)
+			{"r": Rect2(-5.2, -166.0, 10.4, 194.0), "col": Color(0.24, 0.21, 0.18, 0.88)},
+			# Cross-Lanes connecting West & East Ruined Quarters
+			{"r": Rect2(-52.0, -42.0, 104.0, 12.0), "col": Color(0.20, 0.18, 0.16, 0.82)},
+			{"r": Rect2(-52.0, -98.0, 104.0, 12.0), "col": Color(0.20, 0.18, 0.16, 0.82)},
+			{"r": Rect2(-52.0, -146.0, 104.0, 11.0), "col": Color(0.20, 0.18, 0.16, 0.82)},
+			# Left Temple Mandap + Portico
+			{"r": Rect2(-14.5, -6.5, 8.2, 9.0), "col": Color(0.62, 0.46, 0.28, 0.92)},
 			{"r": Rect2(-8.2, 16.5, 4.5, 5.2), "col": Color(0.46, 0.35, 0.24, 0.90)},
-			# Left Bazaar Havelis
-			{"r": Rect2(-15.5, -34.0, 6.2, 24.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
-			# Right Two-Story Ruined Havelis
-			{"r": Rect2(8.5, -34.0, 7.2, 54.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
-			# Left Market Stall
-			{"r": Rect2(-6.8, 5.2, 3.6, 5.0), "col": Color(0.48, 0.36, 0.22, 0.85)},
-			# Right Bazaar Stall
-			{"r": Rect2(4.2, 0.5, 3.4, 4.5), "col": Color(0.48, 0.36, 0.22, 0.85)},
-			# Fort Gate Flanking Towers
-			{"r": Rect2(-11.0, -43.0, 6.8, 6.0), "col": Color(0.52, 0.42, 0.30, 0.95)},
-			{"r": Rect2(4.2, -43.0, 6.8, 6.0), "col": Color(0.52, 0.42, 0.30, 0.95)},
-			# Inner Fort Stairs & Upper Palace Platform
-			{"r": Rect2(-16.0, -72.0, 32.0, 26.0), "col": Color(0.32, 0.26, 0.22, 0.72)}
+			# Bazaar Haveli Strips along central avenue
+			{"r": Rect2(-16.0, -28.0, 6.2, 18.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
+			{"r": Rect2(-16.0, -84.0, 6.2, 38.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
+			{"r": Rect2(-16.0, -134.0, 6.2, 32.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
+			{"r": Rect2(9.2, -28.0, 6.5, 46.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
+			{"r": Rect2(9.2, -84.0, 6.5, 38.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
+			{"r": Rect2(9.2, -134.0, 6.5, 32.0), "col": Color(0.38, 0.30, 0.23, 0.88)},
+			# West Ruined Quarters: Guard Barracks, Nachan Ki Haveli, Gopinath Temple, West Watchtower
+			{"r": Rect2(-44.0, -18.0, 18.0, 26.0), "col": Color(0.42, 0.33, 0.25, 0.90)},
+			{"r": Rect2(-48.0, -68.0, 22.0, 22.0), "col": Color(0.50, 0.38, 0.28, 0.92)},
+			{"r": Rect2(-46.0, -124.0, 18.0, 18.0), "col": Color(0.62, 0.46, 0.28, 0.92)},
+			{"r": Rect2(-44.0, -162.0, 12.0, 12.0), "col": Color(0.46, 0.36, 0.28, 0.90)},
+			# East Ruined Quarters: Merchant Havelis, Baori Stepwell, Royal Granary, East Watchtower
+			{"r": Rect2(24.0, -24.0, 20.0, 32.0), "col": Color(0.42, 0.33, 0.25, 0.90)},
+			{"r": Rect2(25.0, -64.0, 18.0, 18.0), "col": Color(0.24, 0.34, 0.42, 0.92)},
+			{"r": Rect2(24.0, -126.0, 22.0, 22.0), "col": Color(0.44, 0.34, 0.26, 0.90)},
+			{"r": Rect2(28.0, -162.0, 12.0, 12.0), "col": Color(0.46, 0.36, 0.28, 0.90)},
+			# Main Fort Gate Flanking Towers (Z = -165) & Upper Hilltop Palace Steps
+			{"r": Rect2(-12.0, -168.0, 7.6, 6.4), "col": Color(0.56, 0.44, 0.30, 0.95)},
+			{"r": Rect2(4.4, -168.0, 7.6, 6.4), "col": Color(0.56, 0.44, 0.30, 0.95)},
+			{"r": Rect2(-22.0, -206.0, 44.0, 34.0), "col": Color(0.32, 0.26, 0.22, 0.72)}
 		]
 		for sh in shapes:
 			var rc: Rect2 = sh["r"]
 			var p0 = _world_to_map(rc.position.x, rc.position.y, c, map_scale)
 			var sz = rc.size * map_scale
 			var center_pt = p0 + sz * 0.5
-			if center_pt.distance_to(c) < r + 48.0:
-				var clamped_rect = Rect2(p0, sz)
-				if center_pt.distance_to(c) <= r - 4.0 or (rc.position.x < 6.0 and rc.position.x + rc.size.x > -6.0):
-					draw_rect(clamped_rect, sh["col"], true)
+			if center_pt.distance_to(c) < r + 95.0:
+				draw_rect(Rect2(p0, sz), sh["col"], true)
 
 		# Parked Rescue SUV icon on incoming approach road
 		var suv_mp = _world_to_map(2.2, 30.0, c, map_scale)
-		if suv_mp.distance_to(c) < r - 6.0:
-			draw_rect(Rect2(suv_mp, Vector2(5.0, 8.0)), Color(0.18, 0.46, 0.78), true)
+		if suv_mp.distance_to(c) < r - 5.0:
+			draw_rect(Rect2(suv_mp, Vector2(3.5, 5.5)), Color(0.22, 0.52, 0.86), true)
 
-		# Gate crossbar (Red if locked, soft green/gold if open)
-		var g0 = _world_to_map(-4.0, -40.0, c, map_scale)
-		var g1 = _world_to_map(4.0, -40.0, c, map_scale)
-		if g0.distance_to(c) < r - 4.0 and g1.distance_to(c) < r - 4.0:
+		# Gate crossbar at Z = -165 (Red if locked, green if open)
+		var g0 = _world_to_map(-4.2, -165.0, c, map_scale)
+		var g1 = _world_to_map(4.2, -165.0, c, map_scale)
+		if g0.distance_to(c) < r - 3.0 or g1.distance_to(c) < r - 3.0:
 			draw_line(g0, g1, Color(0.28, 0.92, 0.45) if gate_open else Color(0.95, 0.24, 0.16), 3.0)
 
-		# Circular Stone Well (Kuan)
-		var well_p = _world_to_map(5.4, 12.5, c, map_scale)
-		if well_p.distance_to(c) < r - 6.0:
-			draw_circle(well_p, 4.2, Color(0.18, 0.24, 0.30))
-			draw_arc(well_p, 4.5, 0.0, TAU, 16, Color(0.75, 0.62, 0.42), 1.8)
+		# Circular Stone Well (Kuan) + East Baori Stepwell Marker
+		for wp in [Vector2(5.4, 12.5), Vector2(34.0, -55.0)]:
+			var well_p = _world_to_map(wp.x, wp.y, c, map_scale)
+			if well_p.distance_to(c) < r - 5.0:
+				draw_circle(well_p, 3.2, Color(0.18, 0.24, 0.30))
+				draw_arc(well_p, 3.6, 0.0, TAU, 16, Color(0.75, 0.62, 0.42), 1.4)
 
 		# Friends dots (Cyan/Emerald)
 		for fp in friends:
@@ -276,7 +286,7 @@ func _setup_moonlit_atmosphere() -> void:
 	env.ambient_light_energy = 0.14
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.022, 0.028, 0.045)
-	env.fog_density = 0.030
+	env.fog_density = 0.020
 	env.glow_enabled = true
 	env.glow_intensity = 0.45
 	env.glow_bloom = 0.10
@@ -292,14 +302,14 @@ func _setup_moonlit_atmosphere() -> void:
 
 	# Faint pale distant moon silhouette behind night haze
 	var moon = CSGSphere3D.new()
-	moon.radius = 5.4
-	moon.position = Vector3(-34.0, 44.0, -118.0)
+	moon.radius = 9.0
+	moon.position = Vector3(-58.0, 66.0, -255.0)
 	moon.material = _create_mat(Color(0.74, 0.80, 0.92), 0.3, 0.0, Color(0.65, 0.74, 0.90), 1.4)
 	add_child(moon)
 
 	var moon_halo = CSGSphere3D.new()
-	moon_halo.radius = 9.2
-	moon_halo.position = Vector3(-34.0, 44.0, -120.0)
+	moon_halo.radius = 15.0
+	moon_halo.position = Vector3(-58.0, 66.0, -258.0)
 	moon_halo.material = _create_mat(Color(0.32, 0.42, 0.64), 0.6, 0.0, Color(0.24, 0.34, 0.56), 0.35, 0.10)
 	add_child(moon_halo)
 
@@ -459,54 +469,85 @@ func _build_bhangarh_fort_world() -> void:
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 1998
 
-	# --- GROUND, APPROACH ROAD & FLAGSTONE BAZAAR PATH ---
+	# --- GROUND, APPROACH ROAD & 5X BIGGER FLAGSTONE BAZAAR + CROSS-LANES ---
 	var ground = CSGBox3D.new()
-	ground.size = Vector3(190.0, 0.4, 220.0)
-	ground.position = Vector3(0.0, -0.2, -18.0)
+	ground.size = Vector3(290.0, 0.4, 380.0)
+	ground.position = Vector3(0.0, -0.2, -80.0)
 	ground.material = mat_dirt
 	w_root.add_child(ground)
-	_add_collider_box(w_root, Vector3(190.0, 1.0, 220.0), Vector3(0.0, -0.5, -18.0))
+	_add_collider_box(w_root, Vector3(290.0, 1.0, 380.0), Vector3(0.0, -0.5, -80.0))
 
-	# Uneven flagstone slabs down the main bazaar avenue
-	for zi in range(28):
+	# Shared MeshInstance3D flagstone & rubble/tree builders for blazing 60 FPS mobile speed!
+	var box_mesh_1 = BoxMesh.new(); box_mesh_1.size = Vector3(1.0, 1.0, 1.0)
+	var cyl_mesh_1 = CylinderMesh.new(); cyl_mesh_1.top_radius = 0.5; cyl_mesh_1.bottom_radius = 0.5; cyl_mesh_1.height = 1.0
+	var sph_mesh_1 = SphereMesh.new(); sph_mesh_1.radius = 1.0; sph_mesh_1.height = 2.0
+
+	# Uneven flagstone slabs down the 190m main bazaar avenue (Z = +27 down to -162)
+	for zi in range(74):
 		for xi in range(-2, 3):
-			var slab = CSGBox3D.new()
-			var sw = rng.randf_range(1.45, 1.85)
-			var sd = rng.randf_range(2.15, 2.75)
-			slab.size = Vector3(sw, 0.08, sd)
+			var slab = MeshInstance3D.new()
+			slab.mesh = box_mesh_1
+			slab.scale = Vector3(rng.randf_range(1.45, 1.85), 0.08, rng.randf_range(2.15, 2.75))
 			slab.position = Vector3(float(xi) * 1.75 + rng.randf_range(-0.1, 0.1), rng.randf_range(0.005, 0.028), 27.0 - float(zi) * 2.55)
 			slab.rotation_degrees = Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-3.0, 3.0), rng.randf_range(-1.2, 1.2))
-			slab.material = mat_flagstone
+			slab.material_override = mat_flagstone
 			w_root.add_child(slab)
 
-	# Damp moonlit puddle
-	var puddle = CSGCylinder3D.new()
-	puddle.radius = 1.95; puddle.height = 0.015
-	puddle.scale = Vector3(1.15, 1.0, 1.45)
-	puddle.position = Vector3(0.9, 0.022, 4.2)
-	puddle.material = mat_puddle
-	w_root.add_child(puddle)
+	# 3 East-West Ruined Stone Cross-Lanes connecting West & East Quarters!
+	for lane_z in [-36.0, -92.0, -140.0]:
+		for xi in range(-24, 25):
+			if absf(float(xi) * 2.1) < 4.5: continue
+			for zi_off in [-2.0, 0.0, 2.0]:
+				var cs = MeshInstance3D.new()
+				cs.mesh = box_mesh_1
+				cs.scale = Vector3(rng.randf_range(1.75, 2.15), 0.08, rng.randf_range(1.65, 2.05))
+				cs.position = Vector3(float(xi) * 2.1, rng.randf_range(0.004, 0.024), lane_z + zi_off)
+				cs.rotation_degrees = Vector3(0.0, rng.randf_range(-4.0, 4.0), 0.0)
+				cs.material_override = mat_flagstone
+				w_root.add_child(cs)
 
-	# Boundary colliders keeping player inside Courtyard + Southern Approach Road
-	_add_collider_box(w_root, Vector3(24.0, 4.0, 1.5), Vector3(0.0, 2.0, 48.0))
-	_add_collider_box(w_root, Vector3(1.5, 6.0, 108.0), Vector3(-17.5, 3.0, 2.0))
-	_add_collider_box(w_root, Vector3(1.5, 6.0, 108.0), Vector3(17.5, 3.0, 2.0))
+	# Damp moonlit puddles along the bazaar avenue
+	for p_pos in [Vector3(0.9, 0.022, 4.2), Vector3(-1.4, 0.022, -56.0), Vector3(1.2, 0.022, -118.0)]:
+		var puddle = MeshInstance3D.new()
+		puddle.mesh = cyl_mesh_1
+		puddle.scale = Vector3(3.8, 0.015, 4.8)
+		puddle.position = p_pos
+		puddle.material_override = mat_puddle
+		w_root.add_child(puddle)
 
-	# Overgrown Broken Stone Perimeter Walls separating ruins from surrounding forest
+	# 5x Bigger Boundary Colliders (X = +/-55.5, Z = -175..+52)
+	_add_collider_box(w_root, Vector3(36.0, 4.0, 1.5), Vector3(0.0, 2.0, 52.0))
+	_add_collider_box(w_root, Vector3(1.5, 8.0, 210.0), Vector3(-55.5, 4.0, -68.0))
+	_add_collider_box(w_root, Vector3(1.5, 8.0, 210.0), Vector3(55.5, 4.0, -68.0))
+	# Southern perimeter walls flanking the approach road opening (X from +/-12 to +/-55.5 at Z=+27)
 	for sx in [-1.0, 1.0]:
-		for wi in range(11):
-			var bz = 24.0 - float(wi) * 6.2
-			var bwall = CSGBox3D.new()
-			bwall.size = Vector3(0.85, rng.randf_range(1.6, 3.4), 5.6)
-			bwall.position = Vector3(sx * 16.8, bwall.size.y * 0.5, bz)
-			bwall.material = mat_wall
+		_add_collider_box(w_root, Vector3(44.0, 6.0, 1.8), Vector3(sx * 34.0, 3.0, 27.5))
+		for si in range(6):
+			var sw_box = MeshInstance3D.new()
+			sw_box.mesh = box_mesh_1
+			var sh_h = rng.randf_range(2.2, 4.2)
+			sw_box.scale = Vector3(6.8, sh_h, 1.1)
+			sw_box.position = Vector3(sx * (15.5 + float(si) * 6.9), sh_h * 0.5, 27.5)
+			sw_box.material_override = mat_wall
+			w_root.add_child(sw_box)
+
+	# Overgrown Outer Fortification Stone Walls along X = +/-54.8 (Z = +26 to -165)
+	for sx in [-1.0, 1.0]:
+		for wi in range(28):
+			var bz = 24.0 - float(wi) * 6.8
+			var bwall = MeshInstance3D.new()
+			bwall.mesh = box_mesh_1
+			var bh = rng.randf_range(2.2, 5.2)
+			bwall.scale = Vector3(1.1, bh, 6.2)
+			bwall.position = Vector3(sx * 54.8, bh * 0.5, bz)
+			bwall.material_override = mat_wall
 			w_root.add_child(bwall)
 
-	# INCOMING APPROACH ROAD WE DROVE IN ON (Z = +28 down to +82, curving through forest!)
+	# INCOMING APPROACH ROAD WE DROVE IN ON (Z = +28 down to +96, curving through forest!)
 	var mat_asphalt = _create_stone_pbr(Color(0.07, 0.07, 0.085), 0.16, 2.8, 0.90)
 	var mat_dash = _create_mat(Color(0.62, 0.50, 0.18), 0.78)
 	var mat_edge = _create_mat(Color(0.55, 0.55, 0.58), 0.80)
-	for ri in range(8):
+	for ri in range(10):
 		var z0 = 28.0 + float(ri) * 7.0
 		var z1 = z0 + 7.0
 		var zc = (z0 + z1) * 0.5
@@ -519,23 +560,15 @@ func _build_bhangarh_fort_world() -> void:
 		r_seg.rotation.y = r_ang
 		w_root.add_child(r_seg)
 
-		var a_box = CSGBox3D.new()
-		a_box.size = Vector3(9.0, 0.08, 7.6)
-		a_box.position = Vector3(0.0, 0.02, 0.0)
-		a_box.material = mat_asphalt
+		var a_box = MeshInstance3D.new()
+		a_box.mesh = box_mesh_1; a_box.scale = Vector3(9.0, 0.08, 7.6); a_box.position = Vector3(0.0, 0.02, 0.0); a_box.material_override = mat_asphalt
 		r_seg.add_child(a_box)
-
-		var rd_dash = CSGBox3D.new()
-		rd_dash.size = Vector3(0.16, 0.02, 3.2)
-		rd_dash.position = Vector3(0.0, 0.065, 0.0)
-		rd_dash.material = mat_dash
+		var rd_dash = MeshInstance3D.new()
+		rd_dash.mesh = box_mesh_1; rd_dash.scale = Vector3(0.16, 0.02, 3.2); rd_dash.position = Vector3(0.0, 0.065, 0.0); rd_dash.material_override = mat_dash
 		r_seg.add_child(rd_dash)
-
 		for side in [-1.0, 1.0]:
-			var ed = CSGBox3D.new()
-			ed.size = Vector3(0.14, 0.02, 7.4)
-			ed.position = Vector3(side * 4.1, 0.065, 0.0)
-			ed.material = mat_edge
+			var ed = MeshInstance3D.new()
+			ed.mesh = box_mesh_1; ed.scale = Vector3(0.14, 0.02, 7.4); ed.position = Vector3(side * 4.1, 0.065, 0.0); ed.material_override = mat_edge
 			r_seg.add_child(ed)
 
 	# PARKED DARK-BLUE RESCUE SUV RIGHT ON THE APPROACH ROAD BEHIND US!
@@ -545,72 +578,67 @@ func _build_bhangarh_fort_world() -> void:
 	w_root.add_child(suv)
 	_add_collider_box(w_root, Vector3(2.2, 2.0, 4.8), Vector3(2.9, 1.0, 31.6))
 
-	# DENSE SURROUNDING HAUNTED ARAVALLI FOREST (Left, Right, South, Road & Hilltop!)
-	for ti in range(185):
+	# MASSIVE SURROUNDING HAUNTED ARAVALLI FOREST (320+ Shared-Mesh Trees on All 4 Sides!)
+	for ti in range(320):
 		var tx: float
 		var tz: float
-		if ti < 65:
-			# Left jungle flanking ruins & approach road (-18.5 to -62)
-			tx = -rng.randf_range(18.5, 62.0)
-			tz = rng.randf_range(-65.0, 78.0)
-		elif ti < 130:
-			# Right jungle flanking ruins & approach road (+18.5 to +62)
-			tx = rng.randf_range(18.5, 62.0)
-			tz = rng.randf_range(-65.0, 78.0)
-		elif ti < 160:
-			# Southern approach road edges (strictly off the curved asphalt!)
-			var r_z = rng.randf_range(30.0, 82.0)
+		if ti < 105:
+			tx = -rng.randf_range(57.0, 118.0)
+			tz = rng.randf_range(-190.0, 88.0)
+		elif ti < 210:
+			tx = rng.randf_range(57.0, 118.0)
+			tz = rng.randf_range(-190.0, 88.0)
+		elif ti < 265:
+			var r_z = rng.randf_range(31.0, 96.0)
 			var r_cx = 0.0 if r_z < 48.0 else pow((r_z - 48.0) * 0.14, 2.0) * 2.5
 			var s_sign = -1.0 if ti % 2 == 0 else 1.0
-			tx = r_cx + s_sign * rng.randf_range(6.4, 18.0)
+			tx = r_cx + s_sign * rng.randf_range(6.8, 52.0)
 			tz = r_z
 		else:
-			# Hilltop & mid-slope forest behind the temple/palace
-			tx = rng.randf_range(-66.0, 66.0)
-			tz = rng.randf_range(-88.0, -48.0)
-			if absf(tx) < 10.0:
-				tx += 18.0 if tx >= 0.0 else -18.0
+			tx = rng.randf_range(-110.0, 110.0)
+			tz = rng.randf_range(-225.0, -172.0)
+			if absf(tx) < 12.0:
+				tx += 22.0 if tx >= 0.0 else -22.0
 
-		var ty = 0.0 if tz > -50.0 else clampf((-tz - 50.0) * 0.42, 0.0, 20.0)
-		var th = rng.randf_range(7.2, 14.5)
-		var tr = rng.randf_range(0.24, 0.46)
+		var ty = 0.0 if tz > -172.0 else clampf((-tz - 172.0) * 0.38, 0.0, 22.0)
+		var th = rng.randf_range(7.5, 15.5)
+		var tr = rng.randf_range(0.50, 0.92)
 		var tree_root = Node3D.new()
 		tree_root.position = Vector3(tx, ty, tz)
 		w_root.add_child(tree_root)
 
-		var trunk = CSGCylinder3D.new()
-		trunk.radius = tr; trunk.height = th
-		trunk.position = Vector3(0.0, th * 0.48, 0.0)
-		trunk.material = mat_wood
+		var trunk = MeshInstance3D.new()
+		trunk.mesh = cyl_mesh_1; trunk.scale = Vector3(tr, th, tr)
+		trunk.position = Vector3(0.0, th * 0.48, 0.0); trunk.material_override = mat_wood
 		tree_root.add_child(trunk)
 
 		for bi in range(2):
-			var br = CSGCylinder3D.new()
-			br.radius = tr * 0.48; br.height = th * 0.45
+			var br = MeshInstance3D.new()
+			br.mesh = cyl_mesh_1; br.scale = Vector3(tr * 0.48, th * 0.44, tr * 0.48)
 			br.position = Vector3((-1.0 if bi == 0 else 1.0) * 1.1, th * 0.72, 0.0)
 			br.rotation_degrees = Vector3(rng.randf_range(-12, 12), rng.randf_range(0, 180), (-36.0 if bi == 0 else 36.0))
-			br.material = mat_wood
+			br.material_override = mat_wood
 			tree_root.add_child(br)
 
-		var canopy = CSGSphere3D.new()
-		canopy.radius = rng.randf_range(2.2, 3.8)
-		canopy.scale = Vector3(1.25, 0.88, 1.25)
+		var cr = rng.randf_range(2.3, 4.0)
+		var canopy = MeshInstance3D.new()
+		canopy.mesh = sph_mesh_1; canopy.scale = Vector3(cr * 1.25, cr * 0.88, cr * 1.25)
 		canopy.position = Vector3(0.0, th * 0.88, 0.0)
-		canopy.material = mat_forest_fol1 if ti % 2 == 0 else mat_forest_fol2
+		canopy.material_override = mat_forest_fol1 if ti % 2 == 0 else mat_forest_fol2
 		tree_root.add_child(canopy)
 
-	# Scattered Jungle Boulders & Moss Bushes around sides & approach road
-	for bi in range(85):
-		var bx = rng.randf_range(-34.0, 34.0)
-		var bz = rng.randf_range(-42.0, 72.0)
+	# Scattered Jungle Boulders, Rubble Heaps & Ruined Broken Pillars across the 5x Ground!
+	for bi in range(135):
+		var bx = rng.randf_range(-52.0, 52.0)
+		var bz = rng.randf_range(-158.0, 74.0)
 		var road_cx = 0.0 if bz < 48.0 else pow((bz - 48.0) * 0.14, 2.0) * 2.5
-		if absf(bx - road_cx) < 6.0 or (bz < 28.0 and absf(bx) < 15.8):
+		if (bz > 26.0 and absf(bx - road_cx) < 6.0) or (bz <= 26.0 and absf(bx) < 6.5):
 			continue
-		var boulder = CSGSphere3D.new()
-		boulder.radius = rng.randf_range(0.6, 1.65)
-		boulder.scale = Vector3(rng.randf_range(0.9, 1.4), rng.randf_range(0.6, 0.9), rng.randf_range(0.9, 1.4))
+		var boulder = MeshInstance3D.new()
+		boulder.mesh = sph_mesh_1
+		boulder.scale = Vector3(rng.randf_range(0.65, 1.85), rng.randf_range(0.45, 0.95), rng.randf_range(0.65, 1.85))
 		boulder.position = Vector3(bx, 0.25, bz)
-		boulder.material = mat_dark_stone if bi % 2 == 0 else mat_moss
+		boulder.material_override = mat_dark_stone if bi % 2 == 0 else mat_moss
 		w_root.add_child(boulder)
 
 	# Foreground low ruined brick walls + earthen pots (matching bottom foreground)
@@ -795,14 +823,16 @@ func _build_bhangarh_fort_world() -> void:
 	br_fire.material = mat_flame
 	well.add_child(br_fire)
 
-	# --- TWO-STORY RUINED BAZAAR HAVELIS (LEFT & RIGHT) ---
+	# --- TWO-STORY RUINED BAZAAR HAVELIS ALONG 190M JOHARI BAZAAR (With Cross-Lane Gaps!) ---
 	var haveli_specs = [
 		[-12.2, -16.0, 0.0],
-		[-12.2, -28.0, 0.0],
-		[11.8, 15.0, PI],
-		[11.8, 2.0, PI],
-		[11.8, -12.0, PI],
-		[11.8, -26.0, PI]
+		[-12.2, -52.0, 0.0], [-12.2, -64.0, 0.0], [-12.2, -76.0, 0.0],
+		[-12.2, -108.0, 0.0], [-12.2, -120.0, 0.0], [-12.2, -130.0, 0.0],
+		[-12.2, -153.0, 0.0],
+		[12.2, 15.0, PI], [12.2, 2.0, PI], [12.2, -12.0, PI], [12.2, -24.0, PI],
+		[12.2, -52.0, PI], [12.2, -64.0, PI], [12.2, -76.0, PI],
+		[12.2, -108.0, PI], [12.2, -120.0, PI], [12.2, -130.0, PI],
+		[12.2, -153.0, PI]
 	]
 	for hs in haveli_specs:
 		var hav = Node3D.new()
@@ -813,42 +843,78 @@ func _build_bhangarh_fort_world() -> void:
 
 		# Two-story front sandstone facade with open ground arches & ruined upper parapet
 		for pz in [-4.5, -1.5, 1.5, 4.5]:
-			var h_pil = CSGBox3D.new()
-			h_pil.size = Vector3(0.75, 3.8, 0.9)
-			h_pil.position = Vector3(2.0, 1.9, pz)
-			h_pil.material = mat_wall
+			var h_pil = MeshInstance3D.new(); h_pil.mesh = box_mesh_1
+			h_pil.scale = Vector3(0.75, 3.8, 0.9); h_pil.position = Vector3(2.0, 1.9, pz); h_pil.material_override = mat_wall
 			hav.add_child(h_pil)
 
-		var mid_ledge = CSGBox3D.new()
-		mid_ledge.size = Vector3(6.6, 0.45, 10.6)
-		mid_ledge.position = Vector3(-1.1, 3.9, 0.0)
-		mid_ledge.material = mat_stone
+		var mid_ledge = MeshInstance3D.new(); mid_ledge.mesh = box_mesh_1
+		mid_ledge.scale = Vector3(6.6, 0.45, 10.6); mid_ledge.position = Vector3(-1.1, 3.9, 0.0); mid_ledge.material_override = mat_stone
 		hav.add_child(mid_ledge)
 
-		var up_back = CSGBox3D.new()
-		up_back.size = Vector3(0.8, 3.2, 10.6)
-		up_back.position = Vector3(-4.0, 5.5, 0.0)
-		up_back.material = mat_wall
+		var up_back = MeshInstance3D.new(); up_back.mesh = box_mesh_1
+		up_back.scale = Vector3(0.8, 3.2, 10.6); up_back.position = Vector3(-4.0, 5.5, 0.0); up_back.material_override = mat_wall
 		hav.add_child(up_back)
 
 		for uz in [-4.2, -1.2, 2.2, 4.4]:
-			var up_col = CSGBox3D.new()
-			up_col.size = Vector3(0.65, rng.randf_range(2.2, 3.1), 0.85)
-			up_col.position = Vector3(1.9, 5.1, uz)
-			up_col.material = mat_wall
+			var uh = rng.randf_range(1.8, 3.2)
+			var up_col = MeshInstance3D.new(); up_col.mesh = box_mesh_1
+			up_col.scale = Vector3(0.65, uh, 0.85); up_col.position = Vector3(1.9, 4.1 + uh * 0.5, uz); up_col.material_override = mat_wall
 			hav.add_child(up_col)
 
-		# Broken exposed timber roof rafters silhouetted against night sky
 		for ri in range(4):
-			var raft = CSGBox3D.new()
-			raft.size = Vector3(5.6, 0.16, 0.18)
-			raft.position = Vector3(-1.0, 6.7, -3.5 + float(ri) * 2.3)
-			raft.rotation_degrees = Vector3(0.0, rng.randf_range(-6.0, 6.0), rng.randf_range(-8.0, 5.0))
-			raft.material = mat_wood
+			var raft = MeshInstance3D.new(); raft.mesh = box_mesh_1
+			raft.scale = Vector3(5.6, 0.16, 0.18); raft.position = Vector3(-1.0, 6.7, -3.5 + float(ri) * 2.3)
+			raft.rotation_degrees = Vector3(0.0, rng.randf_range(-6.0, 6.0), rng.randf_range(-8.0, 5.0)); raft.material_override = mat_wood
 			hav.add_child(raft)
 
-	# --- BAZAAR MARKET STALLS, CLAY POTS & SPOKED WOODEN CART ---
-	var stall_positions = [Vector3(-5.0, 0.0, 7.6), Vector3(5.6, 0.0, 2.6)]
+	# ==============================================================
+	# NEW KHANDAR DISTRICTS (WEST & EAST QUARTERS — 5X BIGGER RUINED CITY!)
+	# ==============================================================
+	# 1. WEST GUARD BARRACKS & COLLAPSED ARCADE (-35, -5)
+	_build_ruined_compound(w_root, box_mesh_1, mat_stone, mat_wall, mat_wood, Vector3(-35.0, 0.0, -5.0), 16.0, 22.0, 2, rng)
+
+	# 2. WEST NACHAN KI HAVELI — Grand Ruined Dancer's Palace (-37, -57)
+	_build_ruined_compound(w_root, box_mesh_1, mat_stone, mat_wall, mat_wood, Vector3(-37.0, 0.0, -57.0), 20.0, 20.0, 3, rng)
+	_build_ruined_chhatri(w_root, box_mesh_1, cyl_mesh_1, sph_mesh_1, mat_stone, Vector3(-25.0, 0.0, -49.0))
+
+	# 3. WEST GOPINATH RUINED TEMPLE (-37, -115) — Crumbled 2nd Temple + Shikhara!
+	_build_ruined_compound(w_root, box_mesh_1, mat_stone, mat_wall, mat_wood, Vector3(-37.0, 0.0, -115.0), 16.0, 16.0, 2, rng)
+	for sh_i in range(5):
+		var tier = MeshInstance3D.new(); tier.mesh = box_mesh_1
+		var tw = lerpf(4.8, 1.6, float(sh_i) / 5.0)
+		tier.scale = Vector3(tw, 0.8, tw); tier.position = Vector3(-37.0, 6.2 + float(sh_i) * 0.78, -115.0)
+		tier.material_override = mat_stone if sh_i % 2 == 0 else mat_wall
+		w_root.add_child(tier)
+	_build_ruined_chhatri(w_root, box_mesh_1, cyl_mesh_1, sph_mesh_1, mat_stone, Vector3(-26.0, 0.0, -104.0))
+
+	# 4. EAST MERCHANT HAVELIS (-/+ side: +34, -8)
+	_build_ruined_compound(w_root, box_mesh_1, mat_stone, mat_wall, mat_wood, Vector3(34.0, 0.0, -8.0), 18.0, 26.0, 2, rng)
+
+	# 5. EAST SUNKEN BAORI STEPWELL (+34, -55) — Iconic Ruined Stepwell holding Fort Key!
+	_build_baori_stepwell(w_root, box_mesh_1, cyl_mesh_1, mat_stone, mat_wall, mat_dark_stone, Vector3(34.0, 0.0, -55.0))
+	_build_ruined_chhatri(w_root, box_mesh_1, cyl_mesh_1, sph_mesh_1, mat_stone, Vector3(24.0, 0.0, -47.0))
+
+	# 6. EAST COLLAPSED ROYAL GRANARY (+35, -115)
+	_build_ruined_compound(w_root, box_mesh_1, mat_stone, mat_wall, mat_wood, Vector3(35.0, 0.0, -115.0), 20.0, 20.0, 3, rng)
+
+	# 7. NORTH-WEST & NORTH-EAST RUINED BASTION WATCHTOWERS (Z = -156)
+	for wx in [-38.0, 34.0]:
+		var wt = MeshInstance3D.new(); wt.mesh = box_mesh_1
+		wt.scale = Vector3(11.0, 9.2, 11.0); wt.position = Vector3(wx, 4.6, -156.0); wt.material_override = mat_stone
+		w_root.add_child(wt)
+		_add_collider_box(w_root, Vector3(11.0, 10.0, 11.0), Vector3(wx, 5.0, -156.0))
+		_build_ruined_chhatri(w_root, box_mesh_1, cyl_mesh_1, sph_mesh_1, mat_stone, Vector3(wx, 9.2, -156.0))
+
+	# Additional Ruined Courtyard Chhatris & Broken Columns
+	for cp in [Vector3(-23.0, 0.0, 10.0), Vector3(22.0, 0.0, 16.0), Vector3(-24.0, 0.0, -84.0), Vector3(23.0, 0.0, -84.0)]:
+		_build_ruined_chhatri(w_root, box_mesh_1, cyl_mesh_1, sph_mesh_1, mat_stone, cp)
+
+	# --- BAZAAR MARKET STALLS, CLAY POTS & SPOKED WOODEN CARTS ---
+	var stall_positions = [
+		Vector3(-5.0, 0.0, 7.6), Vector3(5.6, 0.0, 2.6),
+		Vector3(-5.2, 0.0, -60.0), Vector3(5.4, 0.0, -78.0),
+		Vector3(-5.0, 0.0, -118.0), Vector3(5.5, 0.0, -128.0)
+	]
 	for sp in stall_positions:
 		var st_n = Node3D.new()
 		st_n.position = sp
@@ -856,87 +922,78 @@ func _build_bhangarh_fort_world() -> void:
 		_add_collider_box(st_n, Vector3(3.2, 2.5, 4.2), Vector3(0.0, 1.2, 0.0))
 		for sx in [-1.3, 1.3]:
 			for sz in [-1.7, 1.7]:
-				var post = CSGCylinder3D.new()
-				post.radius = 0.07; post.height = 2.6
-				post.position = Vector3(sx, 1.3, sz)
-				post.material = mat_wood
+				var post = MeshInstance3D.new(); post.mesh = cyl_mesh_1
+				post.scale = Vector3(0.14, 2.6, 0.14); post.position = Vector3(sx, 1.3, sz); post.material_override = mat_wood
 				st_n.add_child(post)
-		var canopy = CSGBox3D.new()
-		canopy.size = Vector3(3.4, 0.08, 4.3)
-		canopy.position = Vector3(0.0, 2.55, 0.0)
-		canopy.rotation_degrees = Vector3(4.0, 0.0, -5.0 if sp.x < 0 else 5.0)
-		canopy.material = mat_canvas
+		var canopy = MeshInstance3D.new(); canopy.mesh = box_mesh_1
+		canopy.scale = Vector3(3.4, 0.08, 4.3); canopy.position = Vector3(0.0, 2.55, 0.0)
+		canopy.rotation_degrees = Vector3(4.0, 0.0, -5.0 if sp.x < 0 else 5.0); canopy.material_override = mat_canvas
 		st_n.add_child(canopy)
-		var crate = CSGBox3D.new()
-		crate.size = Vector3(1.1, 0.85, 1.2)
-		crate.position = Vector3(0.0, 0.42, 0.5)
-		crate.material = mat_wood
+		var crate = MeshInstance3D.new(); crate.mesh = box_mesh_1
+		crate.scale = Vector3(1.1, 0.85, 1.2); crate.position = Vector3(0.0, 0.42, 0.5); crate.material_override = mat_wood
 		st_n.add_child(crate)
 
-	# Old Wooden Spoked Handcart near left stall!
-	var cart = Node3D.new()
-	cart.position = Vector3(-3.6, 0.0, 3.8)
-	cart.rotation_degrees = Vector3(0.0, 24.0, 0.0)
-	w_root.add_child(cart)
-	var c_bed = CSGBox3D.new()
-	c_bed.size = Vector3(1.45, 0.14, 2.2)
-	c_bed.position = Vector3(0.0, 0.62, 0.0)
-	c_bed.material = mat_wood
-	cart.add_child(c_bed)
-	for wx in [-0.82, 0.82]:
-		var cw = CSGCylinder3D.new()
-		cw.radius = 0.52; cw.height = 0.10
-		cw.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-		cw.position = Vector3(wx, 0.52, 0.0)
-		cw.material = mat_wood
-		cart.add_child(cw)
+	# Old Wooden Spoked Handcarts
+	for cp in [Vector3(-3.6, 0.0, 3.8), Vector3(3.2, 0.0, -64.0), Vector3(-3.4, 0.0, -112.0)]:
+		var cart = Node3D.new()
+		cart.position = cp; cart.rotation_degrees = Vector3(0.0, 24.0 if cp.x < 0 else -32.0, 0.0)
+		w_root.add_child(cart)
+		var c_bed = MeshInstance3D.new(); c_bed.mesh = box_mesh_1
+		c_bed.scale = Vector3(1.45, 0.14, 2.2); c_bed.position = Vector3(0.0, 0.62, 0.0); c_bed.material_override = mat_wood
+		cart.add_child(c_bed)
+		for wx in [-0.82, 0.82]:
+			var cw = MeshInstance3D.new(); cw.mesh = cyl_mesh_1
+			cw.scale = Vector3(1.04, 0.10, 1.04); cw.rotation_degrees = Vector3(0.0, 0.0, 90.0); cw.position = Vector3(wx, 0.52, 0.0); cw.material_override = mat_wood
+			cart.add_child(cw)
 
 	# Clay Earthen Matkas scattered beside stalls & wall
-	for mp in [Vector3(-4.0, 0.35, 16.5), Vector3(6.8, 0.35, 16.0), Vector3(4.2, 0.35, 0.8)]:
-		var pot = CSGSphere3D.new()
-		pot.radius = 0.38
-		pot.scale = Vector3(1.0, 1.2, 1.0)
-		pot.position = mp
-		pot.material = _create_stone_pbr(Color(0.38, 0.22, 0.14), 0.15, 2.0, 0.86)
+	for mp in [Vector3(-4.0, 0.35, 16.5), Vector3(6.8, 0.35, 16.0), Vector3(4.2, 0.35, 0.8), Vector3(-4.2, 0.35, -56.0), Vector3(4.4, 0.35, -114.0)]:
+		var pot = MeshInstance3D.new(); pot.mesh = sph_mesh_1
+		pot.scale = Vector3(0.38, 0.46, 0.38); pot.position = mp
+		pot.material_override = _create_stone_pbr(Color(0.38, 0.22, 0.14), 0.15, 2.0, 0.86)
 		w_root.add_child(pot)
 
-	# --- MAIN BHANGARH ARCHED FORT GATE (HANUMAN GATE AT Z = -40) ---
+	# --- MAIN BHANGARH ARCHED FORT GATE (HANUMAN GATE AT Z = -165) ---
 	var gate_root = Node3D.new()
-	gate_root.position = Vector3(0.0, 0.0, -40.0)
+	gate_root.position = Vector3(0.0, 0.0, -165.0)
 	w_root.add_child(gate_root)
 
-	# Left & Right Massive Bastion Watchtowers
+	# Left & Right Massive Bastion Watchtowers + Curtain Wall tying to outer fortress!
 	for sx in [-1.0, 1.0]:
+		var curtain = MeshInstance3D.new(); curtain.mesh = box_mesh_1
+		curtain.scale = Vector3(44.0, 8.5, 3.2); curtain.position = Vector3(sx * 33.0, 4.25, 0.0); curtain.material_override = mat_wall
+		gate_root.add_child(curtain)
+		_add_collider_box(gate_root, Vector3(44.0, 9.0, 3.2), Vector3(sx * 33.0, 4.5, 0.0))
+
 		var tow = CSGBox3D.new()
-		tow.size = Vector3(6.8, 11.2, 5.8)
-		tow.position = Vector3(sx * 7.6, 5.6, 0.0)
+		tow.size = Vector3(7.4, 12.6, 6.2)
+		tow.position = Vector3(sx * 7.9, 6.3, 0.0)
 		tow.material = mat_stone
 		gate_root.add_child(tow)
-		_add_collider_box(gate_root, Vector3(6.8, 12.0, 5.8), Vector3(sx * 7.6, 6.0, 0.0))
+		_add_collider_box(gate_root, Vector3(7.4, 13.0, 6.2), Vector3(sx * 7.9, 6.5, 0.0))
 
-		# Battlement crenellations + rooftop Chhatri dome
 		for ci in range(-2, 3):
 			var mer = CSGBox3D.new()
 			mer.size = Vector3(1.0, 1.1, 0.7)
-			mer.position = Vector3(sx * 7.6 + float(ci) * 1.35, 11.7, 2.55)
+			mer.position = Vector3(sx * 7.9 + float(ci) * 1.45, 13.1, 2.75)
 			mer.material = mat_stone
 			gate_root.add_child(mer)
 
 		var tor_stand = CSGCylinder3D.new()
 		tor_stand.radius = 0.28; tor_stand.height = 1.6
-		tor_stand.position = Vector3(sx * 4.5, 0.8, 3.2)
+		tor_stand.position = Vector3(sx * 4.5, 0.8, 3.4)
 		tor_stand.material = mat_iron
 		gate_root.add_child(tor_stand)
 		var t_flame = CSGSphere3D.new()
 		t_flame.radius = 0.28
-		t_flame.position = Vector3(sx * 4.5, 1.72, 3.2)
+		t_flame.position = Vector3(sx * 4.5, 1.72, 3.4)
 		t_flame.material = mat_flame
 		gate_root.add_child(t_flame)
 
 	# Upper Gateway Arch Lintel
 	var g_lintel = CSGBox3D.new()
-	g_lintel.size = Vector3(9.4, 3.8, 4.6)
-	g_lintel.position = Vector3(0.0, 8.6, 0.0)
+	g_lintel.size = Vector3(9.4, 4.2, 4.8)
+	g_lintel.position = Vector3(0.0, 8.8, 0.0)
 	g_lintel.material = mat_stone
 	gate_root.add_child(g_lintel)
 
@@ -961,109 +1018,97 @@ func _build_bhangarh_fort_world() -> void:
 
 	gate_blocker = _add_collider_box(gate_root, Vector3(8.4, 6.5, 0.8), Vector3(0.0, 3.25, 0.4))
 
-	# Wide Ascending Grand Stone Stairway beyond Gate (leading toward Hilltop Palace!)
-	for st_i in range(18):
+	# Wide Ascending Grand Stone Stairway beyond Gate (Z = -170 down to -200!)
+	for st_i in range(20):
 		var step = CSGBox3D.new()
-		step.size = Vector3(11.0, 0.48, 1.55)
-		step.position = Vector3(0.0, 0.24 + float(st_i) * 0.46, -44.5 - float(st_i) * 1.45)
+		step.size = Vector3(12.0, 0.48, 1.55)
+		step.position = Vector3(0.0, 0.24 + float(st_i) * 0.46, -169.5 - float(st_i) * 1.45)
 		step.material = mat_stone
 		w_root.add_child(step)
-	_add_collider_box(w_root, Vector3(12.0, 8.0, 2.0), Vector3(0.0, 4.0, -56.0))
+	_add_collider_box(w_root, Vector3(13.0, 8.0, 2.0), Vector3(0.0, 4.0, -182.0))
 
-	# --- TOWERING ILLUMINATED HILLTOP BHANGARH ROYAL PALACE (Z = -96) ---
+	# --- TOWERING UNLIT HILLTOP BHANGARH ROYAL PALACE (Z = -232) ---
 	var hill_bg = CSGBox3D.new()
-	hill_bg.size = Vector3(165.0, 28.0, 48.0)
-	hill_bg.position = Vector3(0.0, 9.5, -96.0)
+	hill_bg.size = Vector3(230.0, 34.0, 64.0)
+	hill_bg.position = Vector3(0.0, 12.0, -232.0)
 	hill_bg.material = mat_dark_stone
 	w_root.add_child(hill_bg)
 
-	# Drifting ghostly hillside valley mist planes
-	for mi in range(5):
+	for mi in range(6):
 		var mist = MeshInstance3D.new()
-		var mq = QuadMesh.new(); mq.size = Vector2(36.0, 12.0)
+		var mq = QuadMesh.new(); mq.size = Vector2(46.0, 14.0)
 		mist.mesh = mq
-		mist.position = Vector3(-36.0 + float(mi) * 18.0, 12.5 + sin(float(mi)) * 2.0, -68.0 - float(mi % 2) * 8.0)
+		mist.position = Vector3(-65.0 + float(mi) * 26.0, 15.0 + sin(float(mi)) * 2.5, -196.0 - float(mi % 2) * 10.0)
 		mist.material_override = mat_mist
 		w_root.add_child(mist)
 
 	var palace = Node3D.new()
-	palace.position = Vector3(0.0, 22.0, -96.0)
+	palace.position = Vector3(0.0, 28.0, -232.0)
 	w_root.add_child(palace)
 
-	# Long Fortification Curtain Wall + Illuminated Arched Windows
 	var p_wall = CSGBox3D.new()
-	p_wall.size = Vector3(84.0, 10.5, 8.0)
-	p_wall.position = Vector3(0.0, 4.0, 0.0)
+	p_wall.size = Vector3(128.0, 13.0, 10.0)
+	p_wall.position = Vector3(0.0, 5.0, 0.0)
 	p_wall.material = mat_stone
 	palace.add_child(p_wall)
 
 	var p_upper = CSGBox3D.new()
-	p_upper.size = Vector3(52.0, 9.0, 7.5)
-	p_upper.position = Vector3(4.0, 11.5, -2.0)
+	p_upper.size = Vector3(76.0, 10.5, 9.0)
+	p_upper.position = Vector3(4.0, 14.0, -2.5)
 	p_upper.material = mat_stone
 	palace.add_child(p_upper)
 
 	var p_crown = CSGBox3D.new()
-	p_crown.size = Vector3(28.0, 6.5, 6.5)
-	p_crown.position = Vector3(6.0, 17.5, -3.5)
+	p_crown.size = Vector3(38.0, 7.5, 7.5)
+	p_crown.position = Vector3(6.0, 21.0, -4.0)
 	p_crown.material = mat_stone
 	palace.add_child(p_crown)
 
-	# Palace Bastion Towers & Chhatri Domes across the ridge!
-	for tx in [-39.0, -24.0, -8.0, 8.0, 24.0, 39.0]:
+	for tx in [-58.0, -38.0, -18.0, 0.0, 18.0, 38.0, 58.0]:
 		var pt = CSGCylinder3D.new()
-		pt.radius = 2.8; pt.height = 14.5
-		pt.position = Vector3(tx, 6.2, 2.5)
+		pt.radius = 3.2; pt.height = 17.0
+		pt.position = Vector3(tx, 7.5, 3.0)
 		pt.material = mat_stone
 		palace.add_child(pt)
 		var dome = CSGSphere3D.new()
-		dome.radius = 2.4
-		dome.position = Vector3(tx, 14.2, 2.5)
+		dome.radius = 2.8
+		dome.position = Vector3(tx, 16.8, 3.0)
 		dome.material = mat_stone
 		palace.add_child(dome)
 
-	# Dark Hollow Unlit Palace Windows & Arches (spooky abandoned silhouette!)
 	var mat_win_dark = _create_mat(Color(0.012, 0.012, 0.018), 0.95)
-	for wx in range(-36, 40, 6):
-		var win1 = CSGBox3D.new()
-		win1.size = Vector3(1.6, 2.4, 0.35)
-		win1.position = Vector3(float(wx), 5.2, 4.1)
-		win1.material = mat_win_dark
+	for wx in range(-54, 56, 7):
+		var win1 = MeshInstance3D.new(); win1.mesh = box_mesh_1
+		win1.scale = Vector3(1.8, 2.8, 0.4); win1.position = Vector3(float(wx), 6.2, 5.1); win1.material_override = mat_win_dark
 		palace.add_child(win1)
-	for wx in range(-18, 28, 6):
-		var win2 = CSGBox3D.new()
-		win2.size = Vector3(1.5, 2.2, 0.35)
-		win2.position = Vector3(float(wx) + 4.0, 12.2, 1.8)
-		win2.material = mat_win_dark
+	for wx in range(-28, 36, 7):
+		var win2 = MeshInstance3D.new(); win2.mesh = box_mesh_1
+		win2.scale = Vector3(1.6, 2.4, 0.4); win2.position = Vector3(float(wx) + 4.0, 14.5, 2.2); win2.material_override = mat_win_dark
 		palace.add_child(win2)
 
-	# Dead gnarled trees flanking the courtyard skyline
-	for tp in [Vector3(-15.5, 0.0, 10.0), Vector3(-16.0, 0.0, -14.0), Vector3(15.5, 0.0, -16.0)]:
-		var dt = CSGCylinder3D.new()
-		dt.radius = 0.34; dt.height = 9.5
-		dt.position = Vector3(tp.x, 4.7, tp.z)
-		dt.material = mat_wood
+	# Dead gnarled trees growing inside ruined courtyards!
+	for tp in [Vector3(-15.5, 0.0, 10.0), Vector3(-26.0, 0.0, -30.0), Vector3(24.0, 0.0, -32.0), Vector3(-28.0, 0.0, -88.0), Vector3(26.0, 0.0, -96.0)]:
+		var dt = MeshInstance3D.new(); dt.mesh = cyl_mesh_1
+		dt.scale = Vector3(0.68, 9.5, 0.68); dt.position = Vector3(tp.x, 4.7, tp.z); dt.material_override = mat_wood
 		w_root.add_child(dt)
 		for bi in [-1.0, 1.0]:
-			var br = CSGCylinder3D.new()
-			br.radius = 0.12; br.height = 4.2
-			br.position = Vector3(tp.x + bi * 1.1, 8.6, tp.z)
-			br.rotation_degrees = Vector3(0.0, 0.0, -bi * 38.0)
-			br.material = mat_wood
+			var br = MeshInstance3D.new(); br.mesh = cyl_mesh_1
+			br.scale = Vector3(0.24, 4.2, 0.24); br.position = Vector3(tp.x + bi * 1.1, 8.6, tp.z)
+			br.rotation_degrees = Vector3(0.0, 0.0, -bi * 38.0); br.material_override = mat_wood
 			w_root.add_child(br)
 
-	# --- INTERACTIVE PICKUPS & SECRETS IN COURTYARD ---
-	# 1. Ancient Brass Fort Key on Stone Well rim (catches flashlight glints!)
+	# --- INTERACTIVE PICKUPS & SECRETS ACROSS THE 5X MAP ---
+	# 1. Ancient Brass Fort Key hidden inside East Sunken Baori Stepwell (34.0, -55.0)!
 	pickup_key_node = Node3D.new()
-	pickup_key_node.position = Vector3(5.4, 1.12, 11.1)
+	pickup_key_node.position = Vector3(34.0, 0.92, -55.0)
 	w_root.add_child(pickup_key_node)
 	var k_ring = CSGCylinder3D.new()
-	k_ring.radius = 0.16; k_ring.height = 0.05
+	k_ring.radius = 0.20; k_ring.height = 0.06
 	k_ring.material = mat_brass
 	pickup_key_node.add_child(k_ring)
 	var k_shaft = CSGBox3D.new()
-	k_shaft.size = Vector3(0.06, 0.05, 0.42)
-	k_shaft.position = Vector3(0.0, 0.0, 0.25)
+	k_shaft.size = Vector3(0.07, 0.06, 0.48)
+	k_shaft.position = Vector3(0.0, 0.0, 0.28)
 	k_shaft.material = mat_brass
 	pickup_key_node.add_child(k_shaft)
 
@@ -1090,12 +1135,93 @@ func _build_bhangarh_fort_world() -> void:
 	pickup_pot_node.add_child(fl)
 
 	interactables = [
-		{"id": "key", "pos": Vector3(5.4, 0.0, 11.1), "radius": 3.4, "prompt": "[E / TAP] 🗝️ कुएं से प्राचीन किले की चाबी उठाएँ", "active": true},
+		{"id": "key", "pos": Vector3(34.0, 0.0, -55.0), "radius": 3.8, "prompt": "[E / TAP] 🗝️ बावड़ी (Stepwell) से प्राचीन किले की चाबी उठाएँ", "active": true},
 		{"id": "medkit", "pos": Vector3(-5.0, 0.0, 8.1), "radius": 3.2, "prompt": "[E / TAP] 🩹 फर्स्ट-एड बॉक्स उठाएँ", "active": true},
 		{"id": "potion", "pos": Vector3(-5.8, 0.0, -2.0), "radius": 3.2, "prompt": "[E / TAP] 🧪 मंदिर से पवित्र जल उठाएँ", "active": true},
 		{"id": "bell", "pos": Vector3(-7.6, 0.0, -2.0), "radius": 3.5, "prompt": "[E / TAP] 🔔 मंदिर की घंटी बजाएँ", "active": true},
-		{"id": "gate", "pos": Vector3(0.0, 0.0, -37.2), "radius": 4.8, "prompt": "[E / TAP] 🏛️ मुख्य किला द्वार खोलें", "active": true}
+		{"id": "well_inspect", "pos": Vector3(5.4, 0.0, 12.5), "radius": 3.2, "prompt": "[E / TAP] 🕳️ सूखे गोल कुएं में झाँकें", "active": true},
+		{"id": "gopinath", "pos": Vector3(-31.0, 0.0, -115.0), "radius": 4.2, "prompt": "[E / TAP] 🛕 गोपीनाथ मंदिर के खंडहर जाँचें", "active": true},
+		{"id": "gate", "pos": Vector3(0.0, 0.0, -161.5), "radius": 5.0, "prompt": "[E / TAP] 🏛️ मुख्य किला द्वार खोलें", "active": true}
 	]
+
+func _build_ruined_compound(parent: Node3D, bm: BoxMesh, mat_st: Material, mat_wl: Material, mat_wd: Material, center: Vector3, w: float, d: float, stories: int, rng: RandomNumberGenerator) -> void:
+	var root = Node3D.new()
+	root.position = center
+	parent.add_child(root)
+	# Courtyard floor slab + Outer broken walls (with open entry gap toward main avenue!)
+	var plinth = MeshInstance3D.new(); plinth.mesh = bm
+	plinth.scale = Vector3(w, 0.35, d); plinth.position = Vector3(0.0, 0.17, 0.0); plinth.material_override = mat_st
+	root.add_child(plinth)
+
+	var h_wall = 3.6 if stories == 2 else 5.8
+	# Back wall
+	var bw = MeshInstance3D.new(); bw.mesh = bm
+	bw.scale = Vector3(w, h_wall, 0.9); bw.position = Vector3(0.0, h_wall * 0.5, -d * 0.48); bw.material_override = mat_wl
+	root.add_child(bw)
+	_add_collider_box(root, Vector3(w, h_wall + 1.0, 0.9), Vector3(0.0, h_wall * 0.5, -d * 0.48))
+	# Side walls
+	for sx in [-1.0, 1.0]:
+		var sw = MeshInstance3D.new(); sw.mesh = bm
+		sw.scale = Vector3(0.9, h_wall * rng.randf_range(0.75, 1.05), d); sw.position = Vector3(sx * w * 0.48, sw.scale.y * 0.5, 0.0); sw.material_override = mat_wl
+		root.add_child(sw)
+		_add_collider_box(root, Vector3(0.9, h_wall + 1.0, d), Vector3(sx * w * 0.48, h_wall * 0.5, 0.0))
+	# Front colonnade pillars with wide entry archways
+	for px in [-w * 0.38, -w * 0.16, w * 0.16, w * 0.38]:
+		var pil = MeshInstance3D.new(); pil.mesh = bm
+		pil.scale = Vector3(0.9, h_wall * 0.95, 0.9); pil.position = Vector3(px, h_wall * 0.47, d * 0.46); pil.material_override = mat_st
+		root.add_child(pil)
+		_add_collider_box(root, Vector3(0.9, h_wall, 0.9), Vector3(px, h_wall * 0.5, d * 0.46))
+	# Broken upper cornice & jutting timber rafters
+	var corn = MeshInstance3D.new(); corn.mesh = bm
+	corn.scale = Vector3(w * 0.96, 0.45, 2.2); corn.position = Vector3(0.0, h_wall * 0.92, d * 0.46); corn.material_override = mat_st
+	root.add_child(corn)
+	for ri in range(4):
+		var rf = MeshInstance3D.new(); rf.mesh = bm
+		rf.scale = Vector3(0.22, 0.22, d * 0.55); rf.position = Vector3(-w * 0.32 + float(ri) * (w * 0.21), h_wall + 0.1, -d * 0.12)
+		rf.rotation_degrees = Vector3(rng.randf_range(-8.0, 8.0), 0.0, 0.0); rf.material_override = mat_wd
+		root.add_child(rf)
+
+func _build_ruined_chhatri(parent: Node3D, bm: BoxMesh, cm: CylinderMesh, sm: SphereMesh, mat_st: Material, pos: Vector3) -> void:
+	var ch = Node3D.new(); ch.position = pos; parent.add_child(ch)
+	var base = MeshInstance3D.new(); base.mesh = bm
+	base.scale = Vector3(3.4, 0.45, 3.4); base.position = Vector3(0.0, 0.22, 0.0); base.material_override = mat_st
+	ch.add_child(base)
+	for px in [-1.25, 1.25]:
+		for pz in [-1.25, 1.25]:
+			var p = MeshInstance3D.new(); p.mesh = cm
+			p.scale = Vector3(0.32, 3.0, 0.32); p.position = Vector3(px, 1.9, pz); p.material_override = mat_st
+			ch.add_child(p)
+	var roof = MeshInstance3D.new(); roof.mesh = bm
+	roof.scale = Vector3(3.6, 0.35, 3.6); roof.position = Vector3(0.0, 3.55, 0.0); roof.material_override = mat_st
+	ch.add_child(roof)
+	var dome = MeshInstance3D.new(); dome.mesh = sm
+	dome.scale = Vector3(1.45, 1.15, 1.45); dome.position = Vector3(0.0, 4.15, 0.0); dome.material_override = mat_st
+	ch.add_child(dome)
+	_add_collider_box(ch, Vector3(3.4, 4.0, 3.4), Vector3(0.0, 2.0, 0.0))
+
+func _build_baori_stepwell(parent: Node3D, bm: BoxMesh, cm: CylinderMesh, mat_st: Material, mat_wl: Material, mat_dk: Material, pos: Vector3) -> void:
+	var b = Node3D.new(); b.position = pos; parent.add_child(b)
+	# Elevated stone enclosure & carved stepwell terrace
+	var floor_p = MeshInstance3D.new(); floor_p.mesh = bm
+	floor_p.scale = Vector3(17.0, 0.4, 17.0); floor_p.position = Vector3(0.0, 0.2, 0.0); floor_p.material_override = mat_st
+	b.add_child(floor_p)
+	var pit_dark = MeshInstance3D.new(); pit_dark.mesh = bm
+	pit_dark.scale = Vector3(8.5, 0.1, 8.5); pit_dark.position = Vector3(0.0, 0.42, 0.0); pit_dark.material_override = mat_dk
+	b.add_child(pit_dark)
+	# Center altar pedestal inside Baori holding the Brass Key!
+	var ped = MeshInstance3D.new(); ped.mesh = bm
+	ped.scale = Vector3(1.8, 0.72, 1.8); ped.position = Vector3(0.0, 0.45, 0.0); ped.material_override = mat_st
+	b.add_child(ped)
+	# Surrounding corner chhatri pillars & broken stepwell parapet walls
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var cp = MeshInstance3D.new(); cp.mesh = cm
+			cp.scale = Vector3(0.6, 3.6, 0.6); cp.position = Vector3(sx * 7.2, 1.8, sz * 7.2); cp.material_override = mat_st
+			b.add_child(cp)
+	var bw_n = MeshInstance3D.new(); bw_n.mesh = bm
+	bw_n.scale = Vector3(16.0, 2.2, 0.9); bw_n.position = Vector3(0.0, 1.1, -8.0); bw_n.material_override = mat_wl
+	b.add_child(bw_n)
+	_add_collider_box(b, Vector3(16.0, 3.0, 0.9), Vector3(0.0, 1.5, -8.0))
 
 func _build_parked_suv(mat_iron: Material) -> Node3D:
 	var s_root = Node3D.new()
@@ -1620,9 +1746,15 @@ func _trigger_nearest_interact() -> void:
 		hotbar_icons[3].visible = true
 		if audio_click and audio_click.stream: audio_click.play()
 		current_objective = "Unlock & enter the Main Arched Fort Gate (North)."
-		objective_target = Vector3(0.0, 0.0, -40.0)
+		objective_target = Vector3(0.0, 0.0, -165.0)
 		quest_desc_lbl.text = current_objective
-		_show_toast("🗝️ प्राचीन किले की चाबी मिल गई! अब उत्तर (N) मुख्य द्वार की तरफ जाएँ!", 4.5)
+		_show_toast("🗝️ प्राचीन बावड़ी से किले की चाबी मिल गई! अब उत्तर (N) मुख्य द्वार की तरफ जाएँ!", 4.5)
+	elif best["id"] == "well_inspect":
+		best["active"] = false
+		_show_toast("🕳️ कुआँ बिल्कुल सूखा और गहरा है — असली चाबी उत्तर-पूर्व (East) बड़ी बावड़ी में हो सकती है!", 4.2)
+	elif best["id"] == "gopinath":
+		best["active"] = false
+		_show_toast("🛕 गोपीनाथ मंदिर के टूटे खंडहरों में ठंडी हवा और अजीब खरोंच के निशान हैं...", 4.2)
 	elif best["id"] == "medkit":
 		best["active"] = false; has_medkit = true
 		if pickup_med_node: pickup_med_node.visible = false
@@ -1646,7 +1778,7 @@ func _trigger_nearest_interact() -> void:
 		_show_toast("🔔 मंदिर की प्राचीन घंटी की गूँज पूरे किले में गूँज उठी!", 3.2)
 	elif best["id"] == "gate":
 		if not has_fort_key:
-			_show_toast("🔒 द्वार बंद है! पहले दाईं तरफ गोल कुएं (Well) के पास से चाबी ढूँढें!", 4.0)
+			_show_toast("🔒 द्वार बंद है! पहले पूर्व (East) में बावड़ी Stepwell के पास से चाबी ढूँढें!", 4.2)
 			return
 		best["active"] = false
 		gate_unlocked = true
@@ -1656,7 +1788,7 @@ func _trigger_nearest_interact() -> void:
 		tw.tween_property(gate_l_pivot, "rotation_degrees:y", -82.0, 1.35)
 		tw.tween_property(gate_r_pivot, "rotation_degrees:y", 82.0, 1.35)
 		current_objective = "Ascend the stone stairs inside the Fort Gate!"
-		objective_target = Vector3(0.0, 0.0, -52.0)
+		objective_target = Vector3(0.0, 0.0, -177.0)
 		quest_desc_lbl.text = current_objective
 		_show_bubble("😎 दक्ष (DAKSH)", tex_avatar_daksh, Color(0.28, 0.95, 0.72), "bf_gate_daksh", "\"मुख्य द्वार खुल गया! चलो सब लोग टॉर्च ऑन रखो—कृपाल पक्का इसी किले के अंदर गुप्त कक्ष में फंसा होगा!\"")
 
@@ -1793,7 +1925,7 @@ func _physics_process(delta: float) -> void:
 		interact_prompt.visible = false
 
 	# Reach inside unlocked Main Fort Gate & ascend steps -> Trigger Chapter Complete
-	if gate_unlocked and player_body.position.z <= -48.5:
+	if gate_unlocked and player_body.position.z <= -173.5:
 		stage_complete = true
 		if CheckpointManager: CheckpointManager.set_controls_suppressed(true)
 		end_card.visible = true
