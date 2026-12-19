@@ -296,7 +296,7 @@ func _setup_moonlit_atmosphere() -> void:
 	var moon_dir = DirectionalLight3D.new()
 	moon_dir.light_color = Color(0.55, 0.68, 0.92)
 	moon_dir.light_energy = 0.16
-	moon_dir.shadow_enabled = true
+	moon_dir.shadow_enabled = false
 	moon_dir.rotation_degrees = Vector3(-34.0, 28.0, 0.0)
 	add_child(moon_dir)
 
@@ -380,21 +380,50 @@ func _create_mat(col: Color, rough: float = 0.78, metal: float = 0.0, emit: Colo
 		m.emission_energy_multiplier = emit_e
 	return m
 
-func _create_stone_pbr(col: Color, bump: float = 0.25, freq: float = 2.4, rough: float = 0.88, use_tex_path: String = "") -> StandardMaterial3D:
+var cached_masonry_tex: Texture2D = null
+
+func _get_masonry_tex() -> Texture2D:
+	if cached_masonry_tex:
+		return cached_masonry_tex
+	var w = 256; var h = 256
+	var img = Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var rng = RandomNumberGenerator.new()
+	rng.seed = 3108
+	var row_h = 32
+	for y in range(h):
+		var row = y / row_h
+		var offset = (row % 2) * 32
+		var mortar_y = (y % row_h) < 3
+		for x in range(w):
+			var mortar_x = ((x + offset) % 64) < 3
+			var gr = rng.randf_range(-0.035, 0.035)
+			if mortar_y or mortar_x:
+				img.set_pixel(x, y, Color(0.46 + gr, 0.43 + gr, 0.39 + gr, 1.0))
+			else:
+				var blk = ((x + offset) / 64) + row * 7
+				var v = sin(float(blk) * 12.7) * 0.06
+				img.set_pixel(x, y, Color(clampf(0.80 + v + gr, 0.55, 0.95), clampf(0.74 + v + gr, 0.50, 0.90), clampf(0.66 + v + gr, 0.45, 0.85), 1.0))
+	cached_masonry_tex = ImageTexture.create_from_image(img)
+	return cached_masonry_tex
+
+func _create_stone_pbr(col: Color, bump: float = 0.16, freq: float = 1.8, rough: float = 0.92, use_masonry: bool = false) -> StandardMaterial3D:
 	var mat = StandardMaterial3D.new()
 	mat.albedo_color = col
 	mat.roughness = rough
-	if use_tex_path != "" and ResourceLoader.exists(use_tex_path):
-		mat.albedo_texture = load(use_tex_path)
-		mat.uv1_scale = Vector3(2.2, 2.2, 2.2)
+	mat.metallic = 0.0
+	mat.uv1_triplanar = true
+	mat.uv1_world_triplanar = true
+	mat.uv1_scale = Vector3(0.32, 0.32, 0.32)
+	if use_masonry:
+		mat.albedo_texture = _get_masonry_tex()
 	var noise = FastNoiseLite.new()
-	noise.frequency = freq * 0.055
-	noise.fractal_octaves = 3
+	noise.frequency = freq * 0.04
+	noise.fractal_octaves = 2
 	var n_tex = NoiseTexture2D.new()
 	n_tex.width = 128; n_tex.height = 128
 	n_tex.noise = noise
 	n_tex.as_normal_map = true
-	n_tex.bump_strength = bump * 16.0
+	n_tex.bump_strength = bump * 4.5
 	mat.normal_enabled = true
 	mat.normal_texture = n_tex
 	return mat
@@ -450,12 +479,12 @@ func _build_bhangarh_fort_world() -> void:
 	w_root.name = "BhangarhFortWorld"
 	add_child(w_root)
 
-	var mat_stone = _create_stone_pbr(Color(0.36, 0.31, 0.26), 0.28, 2.2, 0.90, "res://textures/ancient_stone.png")
-	var mat_wall = _create_stone_pbr(Color(0.28, 0.24, 0.21), 0.26, 2.5, 0.92, "res://textures/stone_wall.png")
-	var mat_dark_stone = _create_stone_pbr(Color(0.20, 0.18, 0.17), 0.24, 3.0, 0.92)
-	var mat_flagstone = _create_stone_pbr(Color(0.23, 0.21, 0.20), 0.20, 3.4, 0.78)
-	var mat_dirt = _create_stone_pbr(Color(0.14, 0.12, 0.10), 0.22, 2.8, 0.96)
-	var mat_wood = _create_stone_pbr(Color(0.24, 0.15, 0.09), 0.20, 3.2, 0.88)
+	var mat_stone = _create_stone_pbr(Color(0.32, 0.27, 0.22), 0.16, 1.8, 0.92, true)
+	var mat_wall = _create_stone_pbr(Color(0.25, 0.21, 0.18), 0.18, 2.0, 0.94, true)
+	var mat_dark_stone = _create_stone_pbr(Color(0.16, 0.14, 0.13), 0.14, 2.0, 0.95, false)
+	var mat_flagstone = _create_stone_pbr(Color(0.20, 0.18, 0.17), 0.14, 2.2, 0.86, true)
+	var mat_dirt = _create_stone_pbr(Color(0.12, 0.10, 0.085), 0.12, 1.6, 0.96, false)
+	var mat_wood = _create_stone_pbr(Color(0.22, 0.14, 0.09), 0.12, 2.2, 0.90, false)
 	var mat_canvas = _create_mat(Color(0.34, 0.25, 0.18), 0.94)
 	var mat_brass = _create_mat(Color(0.84, 0.64, 0.24), 0.32, 0.85)
 	var mat_iron = _create_mat(Color(0.12, 0.12, 0.14), 0.55, 0.78)
@@ -841,25 +870,60 @@ func _build_bhangarh_fort_world() -> void:
 		w_root.add_child(hav)
 		_add_collider_box(hav, Vector3(6.8, 6.0, 10.6), Vector3(-1.2, 3.0, 0.0))
 
-		# Two-story front sandstone facade with open ground arches & ruined upper parapet
-		for pz in [-4.5, -1.5, 1.5, 4.5]:
-			var h_pil = MeshInstance3D.new(); h_pil.mesh = box_mesh_1
-			h_pil.scale = Vector3(0.75, 3.8, 0.9); h_pil.position = Vector3(2.0, 1.9, pz); h_pil.material_override = mat_wall
-			hav.add_child(h_pil)
+		# Solid raised stone plinth & dark interior floor
+		var plinth = MeshInstance3D.new(); plinth.mesh = box_mesh_1
+		plinth.scale = Vector3(6.8, 0.36, 10.6); plinth.position = Vector3(-1.1, 0.18, 0.0); plinth.material_override = mat_dark_stone
+		hav.add_child(plinth)
 
+		# Solid Back Wall (full height ground + upper ruined wall)
+		var g_back = MeshInstance3D.new(); g_back.mesh = box_mesh_1
+		g_back.scale = Vector3(0.75, 4.0, 10.6); g_back.position = Vector3(-4.1, 2.0, 0.0); g_back.material_override = mat_wall
+		hav.add_child(g_back)
+
+		# Solid Left & Right Enclosing Masonry Side Walls (NOT an open table!)
+		for sz in [-4.95, 4.95]:
+			var s_wall = MeshInstance3D.new(); s_wall.mesh = box_mesh_1
+			s_wall.scale = Vector3(6.4, 4.0, 0.70); s_wall.position = Vector3(-1.1, 2.0, sz); s_wall.material_override = mat_wall
+			hav.add_child(s_wall)
+			var up_sw = MeshInstance3D.new(); up_sw.mesh = box_mesh_1
+			up_sw.scale = Vector3(5.6, rng.randf_range(1.4, 2.4), 0.65); up_sw.position = Vector3(-1.5, 4.1 + up_sw.scale.y * 0.5, sz); up_sw.material_override = mat_wall
+			hav.add_child(up_sw)
+
+		# Front Masonry Facade: solid corner walls, center divider wall, door/window lintels & window waist wall
+		for pz in [-4.6, -1.7, 1.7, 4.6]:
+			var h_pier = MeshInstance3D.new(); h_pier.mesh = box_mesh_1
+			h_pier.scale = Vector3(0.75, 3.9, 1.35); h_pier.position = Vector3(2.0, 1.95, pz); h_pier.material_override = mat_wall
+			hav.add_child(h_pier)
+		# Continuous front lintel header above shop doorways & windows (y = 2.65 to 3.95)
+		var f_lintel = MeshInstance3D.new(); f_lintel.mesh = box_mesh_1
+		f_lintel.scale = Vector3(0.78, 1.25, 10.6); f_lintel.position = Vector3(2.0, 3.30, 0.0); f_lintel.material_override = mat_stone
+		hav.add_child(f_lintel)
+		# Solid lower waist walls inside side window bays (leaving center doorway open!)
+		for wz in [-3.15, 3.15]:
+			var sill = MeshInstance3D.new(); sill.mesh = box_mesh_1
+			sill.scale = Vector3(0.70, 1.15, 1.95); sill.position = Vector3(2.0, 0.58, wz); sill.material_override = mat_wall
+			hav.add_child(sill)
+
+		# 2nd-Story Mid Ledge + Enclosed Crumbling Upper Parapet + Partial Rear Roof Slab
 		var mid_ledge = MeshInstance3D.new(); mid_ledge.mesh = box_mesh_1
-		mid_ledge.scale = Vector3(6.6, 0.45, 10.6); mid_ledge.position = Vector3(-1.1, 3.9, 0.0); mid_ledge.material_override = mat_stone
+		mid_ledge.scale = Vector3(6.9, 0.42, 10.7); mid_ledge.position = Vector3(-1.1, 4.0, 0.0); mid_ledge.material_override = mat_stone
 		hav.add_child(mid_ledge)
 
 		var up_back = MeshInstance3D.new(); up_back.mesh = box_mesh_1
-		up_back.scale = Vector3(0.8, 3.2, 10.6); up_back.position = Vector3(-4.0, 5.5, 0.0); up_back.material_override = mat_wall
+		up_back.scale = Vector3(0.75, 2.8, 10.6); up_back.position = Vector3(-4.1, 5.5, 0.0); up_back.material_override = mat_wall
 		hav.add_child(up_back)
 
-		for uz in [-4.2, -1.2, 2.2, 4.4]:
-			var uh = rng.randf_range(1.8, 3.2)
+		# Jagged ruined 2nd-floor front parapet wall sections
+		for uz in [-3.6, 0.0, 3.6]:
+			var uh = rng.randf_range(1.2, 2.4)
 			var up_col = MeshInstance3D.new(); up_col.mesh = box_mesh_1
-			up_col.scale = Vector3(0.65, uh, 0.85); up_col.position = Vector3(1.9, 4.1 + uh * 0.5, uz); up_col.material_override = mat_wall
+			up_col.scale = Vector3(0.68, uh, 2.8); up_col.position = Vector3(1.9, 4.2 + uh * 0.5, uz); up_col.material_override = mat_wall
 			hav.add_child(up_col)
+
+		# Partial collapsed rear roof slab covering back 45% of 2nd story
+		var half_roof = MeshInstance3D.new(); half_roof.mesh = box_mesh_1
+		half_roof.scale = Vector3(3.1, 0.28, 10.4); half_roof.position = Vector3(-2.7, 6.85, 0.0); half_roof.material_override = mat_stone
+		hav.add_child(half_roof)
 
 		for ri in range(4):
 			var raft = MeshInstance3D.new(); raft.mesh = box_mesh_1
@@ -947,10 +1011,11 @@ func _build_bhangarh_fort_world() -> void:
 			cart.add_child(cw)
 
 	# Clay Earthen Matkas scattered beside stalls & wall
+	var mat_clay = _create_mat(Color(0.36, 0.20, 0.12), 0.90)
 	for mp in [Vector3(-4.0, 0.35, 16.5), Vector3(6.8, 0.35, 16.0), Vector3(4.2, 0.35, 0.8), Vector3(-4.2, 0.35, -56.0), Vector3(4.4, 0.35, -114.0)]:
 		var pot = MeshInstance3D.new(); pot.mesh = sph_mesh_1
 		pot.scale = Vector3(0.38, 0.46, 0.38); pot.position = mp
-		pot.material_override = _create_stone_pbr(Color(0.38, 0.22, 0.14), 0.15, 2.0, 0.86)
+		pot.material_override = mat_clay
 		w_root.add_child(pot)
 
 	# --- MAIN BHANGARH ARCHED FORT GATE (HANUMAN GATE AT Z = -165) ---
@@ -1148,36 +1213,51 @@ func _build_ruined_compound(parent: Node3D, bm: BoxMesh, mat_st: Material, mat_w
 	var root = Node3D.new()
 	root.position = center
 	parent.add_child(root)
-	# Courtyard floor slab + Outer broken walls (with open entry gap toward main avenue!)
+	# Enclosed 4-walled crumbling sandstone ruined haveli/temple compound
 	var plinth = MeshInstance3D.new(); plinth.mesh = bm
-	plinth.scale = Vector3(w, 0.35, d); plinth.position = Vector3(0.0, 0.17, 0.0); plinth.material_override = mat_st
+	plinth.scale = Vector3(w, 0.36, d); plinth.position = Vector3(0.0, 0.18, 0.0); plinth.material_override = mat_st
 	root.add_child(plinth)
 
-	var h_wall = 3.6 if stories == 2 else 5.8
-	# Back wall
+	var h_wall = 3.8 if stories == 2 else 5.6
+	# Solid Back Wall
 	var bw = MeshInstance3D.new(); bw.mesh = bm
-	bw.scale = Vector3(w, h_wall, 0.9); bw.position = Vector3(0.0, h_wall * 0.5, -d * 0.48); bw.material_override = mat_wl
+	bw.scale = Vector3(w, h_wall, 0.95); bw.position = Vector3(0.0, h_wall * 0.5, -d * 0.48); bw.material_override = mat_wl
 	root.add_child(bw)
-	_add_collider_box(root, Vector3(w, h_wall + 1.0, 0.9), Vector3(0.0, h_wall * 0.5, -d * 0.48))
-	# Side walls
+	_add_collider_box(root, Vector3(w, h_wall + 1.0, 0.95), Vector3(0.0, h_wall * 0.5, -d * 0.48))
+
+	# Solid Left & Right Side Walls
 	for sx in [-1.0, 1.0]:
 		var sw = MeshInstance3D.new(); sw.mesh = bm
-		sw.scale = Vector3(0.9, h_wall * rng.randf_range(0.75, 1.05), d); sw.position = Vector3(sx * w * 0.48, sw.scale.y * 0.5, 0.0); sw.material_override = mat_wl
+		sw.scale = Vector3(0.95, h_wall * rng.randf_range(0.82, 1.05), d); sw.position = Vector3(sx * w * 0.48, sw.scale.y * 0.5, 0.0); sw.material_override = mat_wl
 		root.add_child(sw)
-		_add_collider_box(root, Vector3(0.9, h_wall + 1.0, d), Vector3(sx * w * 0.48, h_wall * 0.5, 0.0))
-	# Front colonnade pillars with wide entry archways
-	for px in [-w * 0.38, -w * 0.16, w * 0.16, w * 0.38]:
-		var pil = MeshInstance3D.new(); pil.mesh = bm
-		pil.scale = Vector3(0.9, h_wall * 0.95, 0.9); pil.position = Vector3(px, h_wall * 0.47, d * 0.46); pil.material_override = mat_st
-		root.add_child(pil)
-		_add_collider_box(root, Vector3(0.9, h_wall, 0.9), Vector3(px, h_wall * 0.5, d * 0.46))
-	# Broken upper cornice & jutting timber rafters
-	var corn = MeshInstance3D.new(); corn.mesh = bm
-	corn.scale = Vector3(w * 0.96, 0.45, 2.2); corn.position = Vector3(0.0, h_wall * 0.92, d * 0.46); corn.material_override = mat_st
-	root.add_child(corn)
+		_add_collider_box(root, Vector3(0.95, h_wall + 1.0, d), Vector3(sx * w * 0.48, h_wall * 0.5, 0.0))
+
+	# Solid Front Facade Walls with Framed Central Entrance Gateway & Side Windows
+	var side_w = w * 0.34
+	for sx in [-1.0, 1.0]:
+		var fw = MeshInstance3D.new(); fw.mesh = bm
+		fw.scale = Vector3(side_w, h_wall * 0.92, 0.90); fw.position = Vector3(sx * (w * 0.5 - side_w * 0.5), fw.scale.y * 0.5, d * 0.47); fw.material_override = mat_wl
+		root.add_child(fw)
+		_add_collider_box(root, Vector3(side_w, h_wall, 0.90), Vector3(sx * (w * 0.5 - side_w * 0.5), h_wall * 0.5, d * 0.47))
+
+	# Heavy Stone Lintel Header over Front Entry Doorway + Upper Crumbling Roof Cornice
+	var gate_hdr = MeshInstance3D.new(); gate_hdr.mesh = bm
+	gate_hdr.scale = Vector3(w * 0.36, 1.25, 0.95); gate_hdr.position = Vector3(0.0, h_wall - 0.65, d * 0.47); gate_hdr.material_override = mat_st
+	root.add_child(gate_hdr)
+
+	# Interior Partition Wall & Partially Collapsed Rear Stone Roof Slab
+	var mid_div = MeshInstance3D.new(); mid_div.mesh = bm
+	mid_div.scale = Vector3(w * 0.62, h_wall * 0.78, 0.75); mid_div.position = Vector3(-w * 0.14, h_wall * 0.39, -d * 0.06); mid_div.material_override = mat_wl
+	root.add_child(mid_div)
+	_add_collider_box(root, Vector3(w * 0.62, h_wall * 0.78, 0.75), Vector3(-w * 0.14, h_wall * 0.39, -d * 0.06))
+
+	var rear_roof = MeshInstance3D.new(); rear_roof.mesh = bm
+	rear_roof.scale = Vector3(w * 0.96, 0.34, d * 0.44); rear_roof.position = Vector3(0.0, h_wall * 0.94, -d * 0.27); rear_roof.material_override = mat_st
+	root.add_child(rear_roof)
+
 	for ri in range(4):
 		var rf = MeshInstance3D.new(); rf.mesh = bm
-		rf.scale = Vector3(0.22, 0.22, d * 0.55); rf.position = Vector3(-w * 0.32 + float(ri) * (w * 0.21), h_wall + 0.1, -d * 0.12)
+		rf.scale = Vector3(0.24, 0.24, d * 0.52); rf.position = Vector3(-w * 0.32 + float(ri) * (w * 0.21), h_wall + 0.08, d * 0.14)
 		rf.rotation_degrees = Vector3(rng.randf_range(-8.0, 8.0), 0.0, 0.0); rf.material_override = mat_wd
 		root.add_child(rf)
 
@@ -1290,12 +1370,12 @@ func _build_player_rig() -> void:
 	cam_pivot.add_child(p_torch)
 
 	flashlight = SpotLight3D.new()
-	flashlight.light_color = Color(1.0, 0.96, 0.88)
-	flashlight.light_energy = 14.5
-	flashlight.spot_range = 46.0
-	flashlight.spot_angle = 36.0
-	flashlight.spot_attenuation = 0.72
-	flashlight.shadow_enabled = true
+	flashlight.light_color = Color(1.0, 0.94, 0.84)
+	flashlight.light_energy = 5.4
+	flashlight.spot_range = 40.0
+	flashlight.spot_angle = 34.0
+	flashlight.spot_attenuation = 1.15
+	flashlight.shadow_enabled = false
 	flashlight.position = Vector3(0.24, -0.20, -0.44)
 	cam_pivot.add_child(flashlight)
 
@@ -1387,10 +1467,11 @@ func _build_person_model(who: String) -> Node3D:
 
 	var spot = SpotLight3D.new()
 	spot.light_color = Color(0.95, 0.96, 1.0)
-	spot.light_energy = 10.5
+	spot.light_energy = 4.4
 	spot.spot_range = 34.0
 	spot.spot_angle = 28.0
-	spot.spot_attenuation = 0.8
+	spot.spot_attenuation = 1.2
+	spot.shadow_enabled = false
 	spot.position = Vector3(0.0, 0.0, -0.14)
 	torch_piv.add_child(spot)
 
