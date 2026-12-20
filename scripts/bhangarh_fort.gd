@@ -17,6 +17,8 @@ enum FortPhase {
 	GROUP_DISCUSS,
 	DRAW_FLASHLIGHTS,
 	WALK_TO_GATE,
+	GATE_INSPECT,
+	TEAM_HUNT,
 	FREE_ROAM,
 	GATE_ARRIVED
 }
@@ -72,6 +74,20 @@ var pickup_key_node: Node3D
 var pickup_med_node: Node3D
 var pickup_pot_node: Node3D
 var bell_pivot: Node3D
+var gate_seal_root: Node3D
+var gate_seal_mat: StandardMaterial3D
+var seal_tex: Texture2D
+
+# --- TEAM ASSIGNMENTS & CHARACTER SWITCHER ---
+var active_char_id: String = "player"
+var char_states: Dictionary = {}
+var team_switcher_panel: PanelContainer
+var team_progress_lbl: Label
+var team_card_panels: Dictionary = {}
+var team_card_status_lbls: Dictionary = {}
+var hud_portrait_rect: TextureRect
+var hud_char_badge_lbl: Label
+var gate_pattern_modal: PanelContainer
 
 # --- AUDIO ---
 var audio_ambience: AudioStreamPlayer
@@ -406,7 +422,9 @@ func _setup_audio() -> void:
 
 	for k in [
 		"bf_c1_dark", "bf_c2_lights", "bf_c3_haunted", "bf_c4_whatnow",
-		"bf_c5_getflash", "bf_c6_takingout", "bf_c7_forward", "bf_gate_arrived", "bf_gate_daksh"
+		"bf_c5_getflash", "bf_c6_takingout", "bf_c7_forward",
+		"bf_g1_sahil_pattern", "bf_g2_protag_split", "bf_g3_assign", "bf_g4_shivam_ready",
+		"bf_gate_arrived", "bf_gate_daksh"
 	]:
 		voice_streams[k] = _load_audio_safe("res://audio/%s.mp3" % k)
 
@@ -1135,6 +1153,47 @@ func _build_bhangarh_fort_world() -> void:
 	gr_door.material = mat_wood
 	gate_r_pivot.add_child(gr_door)
 
+	# Occult Gate Seal Pattern (4 Shapes + Central Keyhole) mounted across center of Main Gate!
+	seal_tex = load("res://textures/bhangarh_gate_seal.jpg")
+	gate_seal_root = Node3D.new()
+	gate_seal_root.name = "GateOccultSeal"
+	gate_seal_root.position = Vector3(-4.1, 2.58, 0.21)
+	gate_r_pivot.add_child(gate_seal_root)
+
+	var seal_plate = CSGCylinder3D.new()
+	seal_plate.radius = 1.98; seal_plate.height = 0.09
+	seal_plate.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	seal_plate.material = mat_iron
+	gate_seal_root.add_child(seal_plate)
+
+	var seal_quad = MeshInstance3D.new()
+	var sq_mesh = QuadMesh.new()
+	sq_mesh.size = Vector2(3.65, 3.65)
+	seal_quad.mesh = sq_mesh
+	seal_quad.position = Vector3(0.0, 0.0, 0.055)
+	gate_seal_mat = StandardMaterial3D.new()
+	gate_seal_mat.roughness = 0.62
+	gate_seal_mat.metallic = 0.14
+	if seal_tex:
+		gate_seal_mat.albedo_texture = seal_tex
+		gate_seal_mat.emission_enabled = true
+		gate_seal_mat.emission = Color(1.0, 1.0, 1.0)
+		gate_seal_mat.emission_texture = seal_tex
+		gate_seal_mat.emission_energy_multiplier = 0.14
+	else:
+		gate_seal_mat.albedo_color = Color(0.28, 0.06, 0.06)
+	seal_quad.material_override = gate_seal_mat
+	gate_seal_root.add_child(seal_quad)
+
+	# Forged-Iron Chains anchoring the Seal diagonally to the heavy timber doors
+	for ch_x in [-1.0, 1.0]:
+		var ch = CSGBox3D.new()
+		ch.size = Vector3(0.14, 1.45, 0.10)
+		ch.position = Vector3(ch_x * 1.95, 1.65, 0.02)
+		ch.rotation_degrees = Vector3(0.0, 0.0, ch_x * 42.0)
+		ch.material = mat_iron
+		gate_seal_root.add_child(ch)
+
 	gate_blocker = _add_collider_box(gate_root, Vector3(8.4, 6.5, 0.8), Vector3(0.0, 3.25, 0.4))
 
 	# Wide Ascending Grand Stone Stairway beyond Gate (Z = -170 down to -200!)
@@ -1674,6 +1733,69 @@ func _make_friend_avatar_tex(border_col: Color, shirt_col: Color, has_glasses: b
 				img.set_pixel(x, y, col)
 	return ImageTexture.create_from_image(img)
 
+func _make_seal_shape_tex(kind: String) -> ImageTexture:
+	var sz = 48
+	var img = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.06, 0.03, 0.03, 0.92))
+	var c = Vector2(24.0, 24.0)
+	var red_glow = Color(0.96, 0.16, 0.14)
+	var red_dark = Color(0.55, 0.08, 0.08)
+	var bone = Color(0.90, 0.78, 0.72)
+	var gold = Color(0.98, 0.78, 0.28)
+	for y in range(sz):
+		for x in range(sz):
+			var d = Vector2(x, y).distance_to(c)
+			if d >= 20.5 and d <= 22.8:
+				img.set_pixel(x, y, red_dark)
+			elif kind == "key":
+				var hole = Vector2(x - 24, y - 16).length() <= 6.5
+				var body = absf(float(x - 24)) <= (3.2 + maxf(0.0, float(y - 20)) * 0.22) and y >= 20 and y <= 37
+				if hole or body:
+					img.set_pixel(x, y, Color(0.02, 0.01, 0.01))
+				elif Vector2(x - 24, y - 16).length() <= 8.5 or (absf(float(x - 24)) <= (5.2 + maxf(0.0, float(y - 20)) * 0.22) and y >= 18 and y <= 39):
+					img.set_pixel(x, y, gold)
+			elif kind == "eye_triangle":
+				if y >= 10 and y <= 36:
+					var t_half = float(y - 10) * 0.65
+					var dx = absf(float(x - 24))
+					if dx <= t_half and (dx >= t_half - 2.6 or y >= 33):
+						img.set_pixel(x, y, red_glow)
+				var ey_d = Vector2((x - 24.0) / 8.5, (y - 25.0) / 4.2).length()
+				if ey_d <= 1.0 and ey_d >= 0.72:
+					img.set_pixel(x, y, red_glow)
+				elif Vector2(x - 24, y - 25).length() <= 3.0:
+					img.set_pixel(x, y, Color(1.0, 0.28, 0.22))
+			elif kind == "skull":
+				var cranium = Vector2((x - 24.0) / 11.5, (y - 20.0) / 10.5).length() <= 1.0
+				var jaw = absf(float(x - 24)) <= 6.5 and y >= 26 and y <= 36
+				if cranium or jaw:
+					var eye_l = Vector2(x - 19, y - 22).length() <= 3.0
+					var eye_r = Vector2(x - 29, y - 22).length() <= 3.0
+					var nose = absf(float(x - 24)) <= 1.6 and y >= 26 and y <= 29
+					var teeth = y >= 32 and y <= 35 and (x % 3 == 0)
+					if eye_l or eye_r or nose or teeth:
+						img.set_pixel(x, y, Color(0.18, 0.02, 0.02))
+					else:
+						img.set_pixel(x, y, bone)
+			elif kind == "vortex":
+				if d <= 16.5 and d >= 2.0:
+					var ang = atan2(float(y - 24), float(x - 24)) + d * 0.36
+					var arm = sin(ang * 3.0)
+					if arm > 0.28:
+						img.set_pixel(x, y, red_glow)
+					elif arm > -0.1:
+						img.set_pixel(x, y, red_dark)
+			elif kind == "handprint":
+				var palm = Vector2((x - 24.0) / 7.5, (y - 29.0) / 7.0).length() <= 1.0
+				var f1 = absf(float(x - 15)) <= 1.5 and y >= 15 and y <= 27
+				var f2 = absf(float(x - 20)) <= 1.5 and y >= 10 and y <= 24
+				var f3 = absf(float(x - 25)) <= 1.5 and y >= 9 and y <= 24
+				var f4 = absf(float(x - 30)) <= 1.5 and y >= 12 and y <= 25
+				var thumb = Vector2((x - 33.5) / 3.8, (y - 28.0) / 2.2).length() <= 1.0
+				if palm or f1 or f2 or f3 or f4 or thumb:
+					img.set_pixel(x, y, red_glow)
+	return ImageTexture.create_from_image(img)
+
 func _build_ui() -> void:
 	ui_layer = CanvasLayer.new()
 	ui_layer.name = "BhangarhFortHUD"
@@ -1691,11 +1813,11 @@ func _build_ui() -> void:
 		vig.modulate = Color(1.0, 1.0, 1.0, 0.50)
 		ui_layer.add_child(vig)
 
-	# 1. TOP-LEFT: Character Portrait + Crimson HP Bar + Stamina Bar
+	# 1. TOP-LEFT: Character Portrait + Active Role Badge + Crimson HP Bar + Stamina Bar
 	var tl_panel = PanelContainer.new()
 	tl_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	tl_panel.offset_left = 14; tl_panel.offset_top = 12
-	tl_panel.offset_right = 278; tl_panel.offset_bottom = 78
+	tl_panel.offset_right = 282; tl_panel.offset_bottom = 86
 	tl_panel.visible = false
 	tl_panel.add_theme_stylebox_override("panel", _h_style("obsidian", 8, 2))
 	ui_layer.add_child(tl_panel)
@@ -1721,37 +1843,150 @@ func _build_ui() -> void:
 	p_frame.custom_minimum_size = Vector2(54, 54)
 	p_frame.add_theme_stylebox_override("panel", _h_style("gold_plaque", 6, 2))
 	tl_hb.add_child(p_frame)
-	var p_img = TextureRect.new()
-	p_img.texture = tex_avatar_player
-	p_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	p_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	p_frame.add_child(p_img)
+	hud_portrait_rect = TextureRect.new()
+	hud_portrait_rect.texture = tex_avatar_player
+	hud_portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	hud_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	p_frame.add_child(hud_portrait_rect)
 
 	var bars_vb = VBoxContainer.new()
 	bars_vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bars_vb.alignment = BoxContainer.ALIGNMENT_CENTER
-	bars_vb.add_theme_constant_override("separation", 7)
+	bars_vb.add_theme_constant_override("separation", 5)
 	tl_hb.add_child(bars_vb)
 
-	var hp_bg = ColorRect.new(); hp_bg.custom_minimum_size = Vector2(180, 12); hp_bg.color = Color(0.14, 0.04, 0.04)
+	hud_char_badge_lbl = Label.new()
+	hud_char_badge_lbl.text = "🧭 PROTAGONIST"
+	hud_char_badge_lbl.add_theme_font_size_override("font_size", 11)
+	hud_char_badge_lbl.add_theme_color_override("font_color", Color(1.0, 0.86, 0.42))
+	bars_vb.add_child(hud_char_badge_lbl)
+
+	var hp_bg = ColorRect.new(); hp_bg.custom_minimum_size = Vector2(180, 11); hp_bg.color = Color(0.14, 0.04, 0.04)
 	bars_vb.add_child(hp_bg)
 	hp_fill = ColorRect.new(); hp_fill.set_anchors_preset(Control.PRESET_FULL_RECT); hp_fill.color = Color(0.76, 0.14, 0.12)
 	hp_bg.add_child(hp_fill)
 
-	var st_bg = ColorRect.new(); st_bg.custom_minimum_size = Vector2(180, 9); st_bg.color = Color(0.12, 0.10, 0.08)
+	var st_bg = ColorRect.new(); st_bg.custom_minimum_size = Vector2(180, 8); st_bg.color = Color(0.12, 0.10, 0.08)
 	bars_vb.add_child(st_bg)
 	stam_fill = ColorRect.new(); stam_fill.set_anchors_preset(Control.PRESET_FULL_RECT); stam_fill.color = Color(0.86, 0.80, 0.66)
 	st_bg.add_child(stam_fill)
 
-	# 2. TOP-CENTER: Horizontal Compass Bar (W - N - E)
+	# 2. TOP-CENTER: Horizontal Compass Bar (W - N - E) + TEAM ASSIGNMENTS & CHARACTER SWITCHER
 	compass_ctrl = BhangarhCompass.new()
 	compass_ctrl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	compass_ctrl.offset_left = -210; compass_ctrl.offset_top = 12
-	compass_ctrl.offset_right = 210; compass_ctrl.offset_bottom = 44
+	compass_ctrl.offset_right = 210; compass_ctrl.offset_bottom = 42
 	compass_ctrl.visible = false
 	compass_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(compass_ctrl)
 	hud_gameplay_nodes.append(compass_ctrl)
+
+	team_switcher_panel = PanelContainer.new()
+	team_switcher_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	team_switcher_panel.offset_left = -335; team_switcher_panel.offset_top = 46
+	team_switcher_panel.offset_right = 335; team_switcher_panel.offset_bottom = 136
+	team_switcher_panel.visible = false
+	team_switcher_panel.add_theme_stylebox_override("panel", _h_style("obsidian", 10, 2))
+	ui_layer.add_child(team_switcher_panel)
+
+	var ts_vb = VBoxContainer.new()
+	ts_vb.add_theme_constant_override("separation", 4)
+	team_switcher_panel.add_child(ts_vb)
+
+	var ts_hdr = HBoxContainer.new()
+	ts_hdr.add_theme_constant_override("separation", 8)
+	ts_vb.add_child(ts_hdr)
+
+	var ts_title = Label.new()
+	ts_title.text = "⚔️ SEAL PATTERN ASSIGNMENTS — TAP CHARACTER (OR [TAB]) TO SWITCH"
+	ts_title.add_theme_font_size_override("font_size", 10)
+	ts_title.add_theme_color_override("font_color", Color(1.0, 0.84, 0.38))
+	ts_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ts_hdr.add_child(ts_title)
+
+	team_progress_lbl = Label.new()
+	team_progress_lbl.text = "0 / 5 FOUND"
+	team_progress_lbl.add_theme_font_size_override("font_size", 10)
+	team_progress_lbl.add_theme_color_override("font_color", Color(0.95, 0.62, 0.48))
+	ts_hdr.add_child(team_progress_lbl)
+
+	var seal_btn = Button.new()
+	seal_btn.text = "👁️ SEAL"
+	seal_btn.custom_minimum_size = Vector2(72, 22)
+	seal_btn.focus_mode = Control.FOCUS_NONE
+	seal_btn.add_theme_font_size_override("font_size", 10)
+	seal_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 6, 1))
+	seal_btn.add_theme_color_override("font_color", Color(1.0, 0.90, 0.78))
+	seal_btn.pressed.connect(_toggle_seal_modal)
+	ts_hdr.add_child(seal_btn)
+
+	var ts_row = HBoxContainer.new()
+	ts_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	ts_row.add_theme_constant_override("separation", 6)
+	ts_vb.add_child(ts_row)
+
+	var switcher_defs = [
+		{"id": "player", "name": "YOU",    "role": "KEY",    "shape": "key",          "av": tex_avatar_player},
+		{"id": "sahil",  "name": "SAHIL",  "role": "EYE",    "shape": "eye_triangle", "av": tex_avatar_sahil},
+		{"id": "aashu",  "name": "AASHU",  "role": "SKULL",  "shape": "skull",        "av": tex_avatar_aashu},
+		{"id": "daksh",  "name": "DAKSH",  "role": "VORTEX", "shape": "vortex",       "av": tex_avatar_daksh},
+		{"id": "shivam", "name": "SHIVAM", "role": "HAND",   "shape": "handprint",    "av": tex_avatar_shivam}
+	]
+	for sd in switcher_defs:
+		var cid: String = sd["id"]
+		var card = PanelContainer.new()
+		card.custom_minimum_size = Vector2(124, 52)
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.add_theme_stylebox_override("panel", _h_style("gold_plaque" if cid == "player" else "obsidian", 7, 2))
+		card.gui_input.connect(func(ev: InputEvent):
+			if (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) or (ev is InputEventScreenTouch and ev.pressed):
+				_switch_character(cid)
+		)
+		ts_row.add_child(card)
+		team_card_panels[cid] = card
+
+		var chb = HBoxContainer.new()
+		chb.add_theme_constant_override("separation", 5)
+		chb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(chb)
+
+		var cav = TextureRect.new()
+		cav.custom_minimum_size = Vector2(28, 28)
+		cav.texture = sd["av"]
+		cav.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		cav.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		cav.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chb.add_child(cav)
+
+		var cvb = VBoxContainer.new()
+		cvb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cvb.alignment = BoxContainer.ALIGNMENT_CENTER
+		cvb.add_theme_constant_override("separation", 0)
+		cvb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chb.add_child(cvb)
+
+		var c_nm = Label.new()
+		c_nm.text = sd["name"]
+		c_nm.add_theme_font_size_override("font_size", 11)
+		c_nm.add_theme_color_override("font_color", Color(1.0, 0.92, 0.72))
+		c_nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cvb.add_child(c_nm)
+
+		var c_st = Label.new()
+		c_st.text = sd["role"]
+		c_st.add_theme_font_size_override("font_size", 10)
+		c_st.add_theme_color_override("font_color", Color(0.95, 0.56, 0.42))
+		c_st.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cvb.add_child(c_st)
+		team_card_status_lbls[cid] = c_st
+
+		var sic = TextureRect.new()
+		sic.custom_minimum_size = Vector2(28, 28)
+		sic.texture = _make_seal_shape_tex(sd["shape"])
+		sic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		sic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		sic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chb.add_child(sic)
 
 	# 3. TOP-RIGHT: Circular Tactical Minimap + Objective Quest Box cleanly below Checkpoint HUD!
 	minimap_ctrl = BhangarhMinimap.new()
@@ -1851,8 +2086,8 @@ func _build_ui() -> void:
 
 	toast_panel = PanelContainer.new()
 	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	toast_panel.offset_left = -280; toast_panel.offset_top = 54
-	toast_panel.offset_right = 280; toast_panel.offset_bottom = 100
+	toast_panel.offset_left = -290; toast_panel.offset_top = 142
+	toast_panel.offset_right = 290; toast_panel.offset_bottom = 186
 	toast_panel.visible = false
 	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	toast_panel.add_theme_stylebox_override("panel", _h_style("obsidian", 8, 2))
@@ -1894,6 +2129,32 @@ func _build_ui() -> void:
 	advance_tip_lbl.add_theme_font_size_override("font_size", 12)
 	advance_tip_lbl.add_theme_color_override("font_color", Color(0.98, 0.78, 0.40))
 	svb.add_child(advance_tip_lbl)
+
+	# Seal Pattern Reference Popup Modal (Opened via Top-Center "👁️ SEAL" button)
+	gate_pattern_modal = PanelContainer.new()
+	gate_pattern_modal.set_anchors_preset(Control.PRESET_CENTER)
+	gate_pattern_modal.offset_left = -210; gate_pattern_modal.offset_top = -235
+	gate_pattern_modal.offset_right = 210; gate_pattern_modal.offset_bottom = 235
+	gate_pattern_modal.visible = false
+	gate_pattern_modal.add_theme_stylebox_override("panel", _h_style("obsidian", 12, 3))
+	ui_layer.add_child(gate_pattern_modal)
+	var gp_vb = VBoxContainer.new(); gp_vb.add_theme_constant_override("separation", 8)
+	gate_pattern_modal.add_child(gp_vb)
+	var gp_t = Label.new(); gp_t.text = "🔱 MAIN GATE OCCULT SEAL"
+	gp_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; gp_t.add_theme_font_size_override("font_size", 15)
+	gp_t.add_theme_color_override("font_color", Color(1.0, 0.84, 0.38)); gp_vb.add_child(gp_t)
+	var gp_img = TextureRect.new(); gp_img.custom_minimum_size = Vector2(360, 340)
+	gp_img.texture = load("res://textures/bhangarh_gate_seal.jpg")
+	gp_img.expand_mode = TextureRect.EXPAND_IGNORE_SIZE; gp_img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	gp_vb.add_child(gp_img)
+	var gp_desc = Label.new(); gp_desc.text = "🔺 Eye (Sahil) • 💀 Skull (Aashu) • 🌀 Vortex (Daksh) • 🖐️ Hand (Shivam) • 🔑 Key (You)"
+	gp_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; gp_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	gp_desc.add_theme_font_size_override("font_size", 11); gp_desc.add_theme_color_override("font_color", Color(0.95, 0.88, 0.78))
+	gp_vb.add_child(gp_desc)
+	var gp_cls = Button.new(); gp_cls.text = "✖ CLOSE"; gp_cls.custom_minimum_size = Vector2(140, 34)
+	gp_cls.focus_mode = Control.FOCUS_NONE
+	gp_cls.add_theme_stylebox_override("normal", _h_style("ember_btn", 8, 2))
+	gp_cls.pressed.connect(_toggle_seal_modal); gp_vb.add_child(gp_cls)
 
 	# 6. CHAPTER COMPLETE CARD (Arrived Together at Main Fort Gate)
 	end_card = PanelContainer.new()
@@ -2199,6 +2460,237 @@ func _enter_walk_to_gate() -> void:
 	if CheckpointManager: CheckpointManager.set_controls_suppressed(false)
 	_show_toast("🔦 सबकी टॉर्च चालू है! दोस्तों के साथ सीधे मुख्य द्वार (N) तक चलो!", 4.2)
 
+func _toggle_seal_modal() -> void:
+	if gate_pattern_modal:
+		gate_pattern_modal.visible = not gate_pattern_modal.visible
+
+func _start_gate_seal_scene() -> void:
+	if current_phase in [FortPhase.GATE_INSPECT, FortPhase.TEAM_HUNT, FortPhase.GATE_ARRIVED]:
+		return
+	current_phase = FortPhase.GATE_INSPECT
+	if interact_prompt: interact_prompt.visible = false
+	if CheckpointManager: CheckpointManager.set_controls_suppressed(true)
+
+	# Force Protagonist flashlight ON & point squarely up at the Main Gate Seal!
+	flashlight_on = true
+	if flashlight: flashlight.visible = true
+	if p_torch_mesh: p_torch_mesh.visible = true
+	if cut_player: cut_player.visible = false
+
+	var tw_focus = create_tween()
+	tw_focus.set_parallel(true)
+	tw_focus.tween_property(player_body, "position", Vector3(0.0, 0.0, -158.0), 0.85).set_trans(Tween.TRANS_SINE)
+	tw_focus.tween_property(self, "player_yaw", 0.0, 0.85).set_trans(Tween.TRANS_SINE)
+	tw_focus.tween_property(self, "cam_pitch", 0.11, 0.85).set_trans(Tween.TRANS_SINE)
+
+	var gate_spots = [
+		Vector3(-2.6, 0.0, -157.6),
+		Vector3( 2.6, 0.0, -157.6),
+		Vector3(-1.45, 0.0, -156.6),
+		Vector3( 1.45, 0.0, -156.7)
+	]
+	for i in range(friends_data.size()):
+		var f = friends_data[i]
+		var fn: Node3D = f["node"]
+		fn.visible = true
+		var dst: Vector3 = gate_spots[i]
+		tw_focus.tween_property(fn, "position", dst, 0.85).set_trans(Tween.TRANS_SINE)
+		fn.rotation.y = PI
+		f["pos"] = dst
+		_reset_cast_pose(fn)
+		if f.get("arm_r"): f["arm_r"].rotation.x = -1.30
+		if f.get("torch_pivot"): f["torch_pivot"].visible = true
+		if f.get("spot"): f["spot"].visible = true
+
+	if gate_seal_mat:
+		tw_focus.tween_property(gate_seal_mat, "emission_energy_multiplier", 1.18, 1.05).set_trans(Tween.TRANS_SINE)
+	if audio_boom and audio_boom.stream:
+		audio_boom.pitch_scale = 0.92; audio_boom.play()
+
+	await get_tree().create_timer(1.35).timeout
+	if current_phase != FortPhase.GATE_INSPECT: return
+
+	current_phase = FortPhase.GROUP_DISCUSS
+	active_dialogues = [
+		{"spk": "🎒 साहिल (SAHIL)", "av": tex_avatar_sahil, "col": Color(1.0, 0.82, 0.42), "v": "bf_g1_sahil_pattern", "txt": "\"अरे भाई लोग, वो गेट पर देखो! उस पैटर्न में 4 शेप्स और बीच में एक चाबी का छेद है — हमें इन चारों शेप्स और चाबी को ढूँढना होगा!\""},
+		{"spk": "🧭 तुम (PROTAGONIST)", "av": tex_avatar_player, "col": Color(0.98, 0.88, 0.56), "v": "bf_g2_protag_split", "txt": "\"पर हमारे पास इतना वक़्त नहीं है यार! एक साथ ढूँढेंगे तो देर हो जाएगी — हमें अलग-अलग बंटकर इन्हें ढूँढना होगा!\""},
+		{"spk": "🧭 तुम (PROTAGONIST)", "av": tex_avatar_player, "col": Color(0.98, 0.88, 0.56), "v": "bf_g3_assign", "txt": "\"मैं किले की चाबी ढूँढूँगा! साहिल: त्रिकोण आँख (Eye), आशुतोष: खोपड़ी (Skull), दक्ष: लाल भँवर (Vortex) और शिवम: खूनी पंजा (Hand) ढूँढेगा!\""},
+		{"spk": "🔥 शिवम (SHIVAM)", "av": tex_avatar_shivam, "col": Color(1.0, 0.62, 0.28), "v": "bf_g4_shivam_ready", "txt": "\"डन भाई! ऊपर दिए कैरेक्टर स्विचर से तुम हम पांचों में से किसी पर भी स्विच करके सबका मिशन खेल सकते हो!\""}
+	]
+	dialogue_idx = 0
+	dialogue_done_cb = Callable(self, "_enter_team_hunt")
+	_show_current_dialogue()
+
+func _init_char_states() -> void:
+	var f_nodes: Dictionary = {}
+	for f in friends_data:
+		f_nodes[f["who"]] = f["node"]
+
+	char_states = {
+		"player": {
+			"id": "player", "name": "YOU (Protagonist)", "short": "YOU",
+			"role": "KEY", "badge": "🧭 YOU • FIND KEY",
+			"task_title": "🔑 YOU — FIND FORT KEY",
+			"task_desc": "Protagonist: Find the ancient Fort Key to unlock the central Gate Keyhole.",
+			"pos": Vector3(0.0, 0.0, -155.5), "yaw": PI, "pitch": 0.04,
+			"target": Vector3(0.0, 0.0, -164.5), "hp": 100.0, "stamina": 100.0,
+			"found": false, "avatar": tex_avatar_player, "node": cut_player
+		},
+		"sahil": {
+			"id": "sahil", "name": "SAHIL", "short": "SAHIL",
+			"role": "EYE", "badge": "🔺 SAHIL • EYE TRIANGLE",
+			"task_title": "🔺 SAHIL — EYE TRIANGLE",
+			"task_desc": "Sahil: Search the Western Temple Ruins for the All-Seeing Eye Triangle.",
+			"pos": Vector3(-21.0, 0.0, -40.0), "yaw": PI * 0.45, "pitch": 0.04,
+			"target": Vector3(-36.0, 0.0, -74.0), "hp": 100.0, "stamina": 100.0,
+			"found": false, "avatar": tex_avatar_sahil, "node": f_nodes.get("sahil", null)
+		},
+		"aashu": {
+			"id": "aashu", "name": "AASHUTOSH", "short": "AASHU",
+			"role": "SKULL", "badge": "💀 AASHUTOSH • SKULL",
+			"task_title": "💀 AASHU — SKULL SHAPE",
+			"task_desc": "Aashutosh: Search North-West Nachan Ki Haveli for the Skull symbol.",
+			"pos": Vector3(-21.0, 0.0, -98.0), "yaw": PI * 0.50, "pitch": 0.04,
+			"target": Vector3(-36.0, 0.0, -120.0), "hp": 100.0, "stamina": 100.0,
+			"found": false, "avatar": tex_avatar_aashu, "node": f_nodes.get("aashu", null)
+		},
+		"daksh": {
+			"id": "daksh", "name": "DAKSH", "short": "DAKSH",
+			"role": "VORTEX", "badge": "🌀 DAKSH • RED VORTEX",
+			"task_title": "🌀 DAKSH — RED VORTEX",
+			"task_desc": "Daksh: Search East Baori Stepwell ruins for the Blood-Red Vortex symbol.",
+			"pos": Vector3(21.0, 0.0, -40.0), "yaw": -PI * 0.48, "pitch": 0.04,
+			"target": Vector3(34.0, 0.0, -58.0), "hp": 100.0, "stamina": 100.0,
+			"found": false, "avatar": tex_avatar_daksh, "node": f_nodes.get("daksh", null)
+		},
+		"shivam": {
+			"id": "shivam", "name": "SHIVAM", "short": "SHIVAM",
+			"role": "HAND", "badge": "🖐️ SHIVAM • BLOODY HAND",
+			"task_title": "🖐️ SHIVAM — BLOODY HAND",
+			"task_desc": "Shivam: Search East Haunted Haveli for the Bloody Handprint symbol.",
+			"pos": Vector3(21.0, 0.0, -98.0), "yaw": -PI * 0.52, "pitch": 0.04,
+			"target": Vector3(36.0, 0.0, -122.0), "hp": 100.0, "stamina": 100.0,
+			"found": false, "avatar": tex_avatar_shivam, "node": f_nodes.get("shivam", null)
+		}
+	}
+
+func _enter_team_hunt() -> void:
+	if current_phase == FortPhase.TEAM_HUNT: return
+	current_phase = FortPhase.TEAM_HUNT
+	_init_char_states()
+
+	# Disable old placeholder single-player key auto-pickup until story tasks are added
+	if pickup_key_node: pickup_key_node.visible = false
+	for it in interactables:
+		if it["id"] == "key":
+			it["active"] = false
+
+	# Position all 4 split-up friends at their assigned Bhangarh sectors with lit flashlights
+	for cid in ["sahil", "aashu", "daksh", "shivam"]:
+		var st: Dictionary = char_states[cid]
+		var nd: Node3D = st.get("node", null)
+		if nd:
+			nd.position = st["pos"]
+			nd.rotation.y = st["yaw"] + PI
+			nd.visible = true
+			_reset_cast_pose(nd)
+			var ar: Node3D = nd.get_node_or_null("ArmR_Pivot")
+			if ar: ar.rotation.x = -1.35
+			var tp: Node3D = nd.get_node_or_null("TorchPivot")
+			if tp: tp.visible = true
+			var sp: SpotLight3D = nd.get_node_or_null("TorchPivot/SpotLight3D")
+			if sp: sp.visible = true
+
+	if cut_player:
+		var pst: Dictionary = char_states["player"]
+		cut_player.position = pst["pos"]
+		cut_player.rotation.y = pst["yaw"] + PI
+		_reset_cast_pose(cut_player)
+		var par: Node3D = cut_player.get_node_or_null("ArmR_Pivot")
+		if par: par.rotation.x = -1.35
+		var ptp: Node3D = cut_player.get_node_or_null("TorchPivot")
+		if ptp: ptp.visible = true
+		var psp: SpotLight3D = cut_player.get_node_or_null("TorchPivot/SpotLight3D")
+		if psp: psp.visible = true
+
+	active_char_id = ""
+	_switch_character("player")
+	if team_switcher_panel: team_switcher_panel.visible = true
+	if CheckpointManager: CheckpointManager.set_controls_suppressed(false)
+	_show_toast("⚔️ टीम बंट चुकी है! ऊपर किसी भी दोस्त पर टैप करके कैरेक्टर स्विच करें!", 4.8)
+
+func _cycle_character() -> void:
+	if current_phase != FortPhase.TEAM_HUNT: return
+	var order = ["player", "sahil", "aashu", "daksh", "shivam"]
+	var idx = order.find(active_char_id)
+	_switch_character(order[(idx + 1) % order.size()])
+
+func _switch_character(new_id: String) -> void:
+	if not char_states.has(new_id) or active_char_id == new_id:
+		return
+
+	# Save previous active character's position & turn their 3D model visible in the world
+	if active_char_id != "" and char_states.has(active_char_id):
+		var old_st: Dictionary = char_states[active_char_id]
+		old_st["pos"] = player_body.position
+		old_st["yaw"] = player_yaw
+		old_st["pitch"] = cam_pitch
+		old_st["hp"] = hp
+		old_st["stamina"] = stamina
+		var old_nd: Node3D = old_st.get("node", null)
+		if old_nd:
+			old_nd.position = old_st["pos"]
+			old_nd.rotation.y = old_st["yaw"] + PI
+			old_nd.visible = true
+
+	active_char_id = new_id
+	var st: Dictionary = char_states[new_id]
+	var new_nd: Node3D = st.get("node", null)
+	if new_nd:
+		new_nd.visible = false
+
+	player_body.position = st["pos"]
+	player_yaw = st["yaw"]
+	cam_pitch = st["pitch"]
+	hp = st["hp"]
+	stamina = st["stamina"]
+	flashlight_on = true
+	if flashlight: flashlight.visible = true
+	if p_torch_mesh: p_torch_mesh.visible = true
+
+	current_objective = st["task_desc"]
+	objective_target = st["target"]
+	if audio_click and audio_click.stream: audio_click.play()
+	_refresh_team_hud()
+	_show_toast("🔄 Playing as %s — Task: %s" % [st["name"], st["role"]], 2.6)
+
+func _refresh_team_hud() -> void:
+	if not char_states.has(active_char_id): return
+	var st: Dictionary = char_states[active_char_id]
+	if hud_portrait_rect and st.get("avatar"):
+		hud_portrait_rect.texture = st["avatar"]
+	if hud_char_badge_lbl:
+		hud_char_badge_lbl.text = st["badge"]
+	if quest_title_lbl:
+		quest_title_lbl.text = st["task_title"]
+	if quest_desc_lbl:
+		quest_desc_lbl.text = st["task_desc"]
+
+	var found_cnt = 0
+	for cid in team_card_panels.keys():
+		var cst: Dictionary = char_states.get(cid, {})
+		var is_cur = (cid == active_char_id)
+		var is_done = cst.get("found", false)
+		if is_done: found_cnt += 1
+		var panel: PanelContainer = team_card_panels[cid]
+		panel.add_theme_stylebox_override("panel", _h_style("gold_plaque" if is_cur else "obsidian", 7, 2))
+		var slbl: Label = team_card_status_lbls.get(cid, null)
+		if slbl:
+			slbl.text = ("✅ DONE" if is_done else cst.get("role", ""))
+			slbl.add_theme_color_override("font_color", Color(0.35, 0.96, 0.45) if is_done else (Color(1.0, 0.88, 0.42) if is_cur else Color(0.95, 0.56, 0.42)))
+	if team_progress_lbl:
+		team_progress_lbl.text = "%d / 5 FOUND" % found_cnt
+
 func _show_bubble(spk: String, av: Texture2D, col: Color, v_key: String, txt: String) -> void:
 	if not subtitle_panel: return
 	subtitle_panel.visible = true
@@ -2280,6 +2772,9 @@ func _trigger_nearest_interact() -> void:
 			tw.tween_property(bell_pivot, "rotation_degrees:z", 0.0, 0.35)
 		_show_toast("🔔 मंदिर की प्राचीन घंटी की गूँज पूरे किले में गूँज उठी!", 3.2)
 	elif best["id"] == "gate":
+		if current_phase == FortPhase.TEAM_HUNT:
+			_show_toast("🔒 मुख्य द्वार सील है! पहले चारों शेप्स (👁️💀🌀🖐️) और चाबी (🔑) ढूँढकर लाओ!", 4.2)
+			return
 		if not has_fort_key:
 			_show_toast("🔒 द्वार बंद है! पहले पूर्व (East) में बावड़ी Stepwell के पास से चाबी ढूँढें!", 4.2)
 			return
@@ -2297,10 +2792,13 @@ func _trigger_nearest_interact() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if current_phase == FortPhase.GROUP_DISCUSS and (event.keycode == KEY_SPACE or event.keycode == KEY_ENTER):
+		if current_phase in [FortPhase.GROUP_DISCUSS, FortPhase.GATE_INSPECT] and (event.keycode == KEY_SPACE or event.keycode == KEY_ENTER):
 			_advance_dialogue()
 			return
-		if current_phase in [FortPhase.WALK_TO_GATE, FortPhase.FREE_ROAM]:
+		if current_phase == FortPhase.TEAM_HUNT and event.keycode == KEY_TAB:
+			_cycle_character()
+			return
+		if current_phase in [FortPhase.WALK_TO_GATE, FortPhase.TEAM_HUNT, FortPhase.FREE_ROAM]:
 			if event.keycode == KEY_F: _select_hotbar_slot(1)
 			elif event.keycode == KEY_1: _select_hotbar_slot(1)
 			elif event.keycode == KEY_2: _select_hotbar_slot(2)
@@ -2308,7 +2806,7 @@ func _input(event: InputEvent) -> void:
 			elif event.keycode == KEY_4: _select_hotbar_slot(4)
 			elif event.keycode == KEY_E: _trigger_nearest_interact()
 
-	if not (current_phase in [FortPhase.WALK_TO_GATE, FortPhase.FREE_ROAM]):
+	if not (current_phase in [FortPhase.WALK_TO_GATE, FortPhase.TEAM_HUNT, FortPhase.FREE_ROAM]):
 		return
 
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
@@ -2360,47 +2858,63 @@ func _physics_process(delta: float) -> void:
 				_animate_limbs(all_cast_cutscene[idx], anim_time + float(idx) * 0.7, true)
 		return
 
-	# Cutscene Phase 2 & 3: Interactive Group Discussion / Drawing Flashlights
-	if current_phase in [FortPhase.GROUP_DISCUSS, FortPhase.DRAW_FLASHLIGHTS]:
+	# Cutscene Phase 2, 3 & Gate Seal Inspect
+	if current_phase in [FortPhase.GROUP_DISCUSS, FortPhase.DRAW_FLASHLIGHTS, FortPhase.GATE_INSPECT]:
+		if current_phase == FortPhase.GATE_INSPECT and cam_pivot:
+			cam_pivot.rotation.y = player_yaw
+			cam_pivot.rotation.x = cam_pitch
 		for f in friends_data:
 			var ph: float = f.get("phase", 0.0)
 			var hd: Node3D = f.get("head", null)
 			if hd: hd.rotation.y = sin(anim_time * 1.1 + ph) * 0.25
 		return
 
-	# Playable Walk-to-Gate & Free-Roam Companion AI + Sweeping Torch Beams
-	for f in friends_data:
-		var fn: Node3D = f["node"]
-		var ph: float = f.get("phase", 0.0)
-		var sweep = sin(anim_time * 0.85 + ph) * 0.42
-		if current_phase == FortPhase.WALK_TO_GATE:
-			var lx: float = f.get("lane_x", 0.0)
-			var lz: float = f.get("lane_z", -1.5)
-			var dest = Vector3(clampf(lx + player_body.position.x * 0.45, -4.6, 4.6), 0.0, maxf(-159.5, player_body.position.z + lz))
-			var diff = Vector3(dest.x - fn.position.x, 0.0, dest.z - fn.position.z)
-			var dist = diff.length()
-			if dist > 0.14:
-				var fspd = minf(WALK_SPEED * 1.15, dist / maxf(delta, 0.001))
-				fn.position += diff.normalized() * fspd * delta
-				fn.rotation.y = lerp_angle(fn.rotation.y, atan2(diff.x, diff.z), delta * 6.0)
-				_animate_limbs(fn, anim_time + ph, false)
+	# Playable Walk-to-Gate, Team Hunt & Free-Roam Companion AI + Sweeping Torch Beams
+	if current_phase == FortPhase.TEAM_HUNT:
+		var idx_c = 0
+		for cid in char_states.keys():
+			if cid == active_char_id: continue
+			var cst: Dictionary = char_states[cid]
+			var nd: Node3D = cst.get("node", null)
+			if nd:
+				var sweep_t = sin(anim_time * 0.85 + float(idx_c) * 1.5) * 0.38
+				nd.rotation.y = cst.get("yaw", PI) + PI + sweep_t
+				var tp_c: Node3D = nd.get_node_or_null("TorchPivot")
+				if tp_c: tp_c.rotation.x = sin(anim_time * 1.4 + float(idx_c)) * 0.10 - 0.05
+			idx_c += 1
+	else:
+		for f in friends_data:
+			var fn: Node3D = f["node"]
+			var ph: float = f.get("phase", 0.0)
+			var sweep = sin(anim_time * 0.85 + ph) * 0.42
+			if current_phase == FortPhase.WALK_TO_GATE:
+				var lx: float = f.get("lane_x", 0.0)
+				var lz: float = f.get("lane_z", -1.5)
+				var dest = Vector3(clampf(lx + player_body.position.x * 0.45, -4.6, 4.6), 0.0, maxf(-159.5, player_body.position.z + lz))
+				var diff = Vector3(dest.x - fn.position.x, 0.0, dest.z - fn.position.z)
+				var dist = diff.length()
+				if dist > 0.14:
+					var fspd = minf(WALK_SPEED * 1.15, dist / maxf(delta, 0.001))
+					fn.position += diff.normalized() * fspd * delta
+					fn.rotation.y = lerp_angle(fn.rotation.y, atan2(diff.x, diff.z), delta * 6.0)
+					_animate_limbs(fn, anim_time + ph, false)
+				else:
+					fn.rotation.y = lerp_angle(fn.rotation.y, PI + sweep * 0.55, delta * 3.5)
+					var ll: Node3D = f.get("leg_l", null)
+					var lr: Node3D = f.get("leg_r", null)
+					var al: Node3D = f.get("arm_l", null)
+					if ll: ll.rotation.x = lerpf(ll.rotation.x, 0.0, delta * 8.0)
+					if lr: lr.rotation.x = lerpf(lr.rotation.x, 0.0, delta * 8.0)
+					if al: al.rotation.x = lerpf(al.rotation.x, 0.0, delta * 8.0)
 			else:
-				fn.rotation.y = lerp_angle(fn.rotation.y, PI + sweep * 0.55, delta * 3.5)
-				var ll: Node3D = f.get("leg_l", null)
-				var lr: Node3D = f.get("leg_r", null)
-				var al: Node3D = f.get("arm_l", null)
-				if ll: ll.rotation.x = lerpf(ll.rotation.x, 0.0, delta * 8.0)
-				if lr: lr.rotation.x = lerpf(lr.rotation.x, 0.0, delta * 8.0)
-				if al: al.rotation.x = lerpf(al.rotation.x, 0.0, delta * 8.0)
-		else:
-			fn.rotation.y = f.get("base_yaw", PI) + sweep
-		f["pos"] = fn.position
-		var tp: Node3D = f.get("torch_pivot", null)
-		if tp:
-			tp.rotation.x = sin(anim_time * 1.4 + ph) * 0.12 - 0.05
-		var hd: Node3D = f.get("head", null)
-		if hd:
-			hd.rotation.y = sweep * 0.35
+				fn.rotation.y = f.get("base_yaw", PI) + sweep
+			f["pos"] = fn.position
+			var tp: Node3D = f.get("torch_pivot", null)
+			if tp:
+				tp.rotation.x = sin(anim_time * 1.4 + ph) * 0.12 - 0.05
+			var hd: Node3D = f.get("head", null)
+			if hd:
+				hd.rotation.y = sweep * 0.35
 
 	if pickup_key_node and pickup_key_node.visible:
 		pickup_key_node.rotation.y += delta * 2.2
@@ -2468,10 +2982,21 @@ func _physics_process(delta: float) -> void:
 		minimap_ctrl.target_pos = objective_target
 		minimap_ctrl.gate_open = gate_unlocked
 		var fpts: Array[Vector3] = []
-		for f in friends_data:
-			fpts.append(f["pos"])
+		if current_phase == FortPhase.TEAM_HUNT:
+			for cid in char_states.keys():
+				if cid != active_char_id:
+					fpts.append(char_states[cid]["pos"])
+		else:
+			for f in friends_data:
+				fpts.append(f["pos"])
 		minimap_ctrl.friends = fpts
 		minimap_ctrl.queue_redraw()
+
+	# Keep active character snapshot updated during Team Hunt
+	if current_phase == FortPhase.TEAM_HUNT and char_states.has(active_char_id):
+		char_states[active_char_id]["pos"] = player_body.position
+		char_states[active_char_id]["yaw"] = player_yaw
+		char_states[active_char_id]["pitch"] = cam_pitch
 
 	# Nearest Interactable Prompt
 	var near_prompt = ""
@@ -2487,13 +3012,9 @@ func _physics_process(delta: float) -> void:
 	else:
 		interact_prompt.visible = false
 
-	# Walked together straight to Main Fort Gate -> Gate Arrival!
-	if current_phase == FortPhase.WALK_TO_GATE and player_body.position.z <= -154.0:
-		current_phase = FortPhase.GATE_ARRIVED
-		stage_complete = true
-		if CheckpointManager: CheckpointManager.set_controls_suppressed(true)
-		if end_card: end_card.visible = true
-		_show_bubble("😎 दक्ष (DAKSH)", tex_avatar_daksh, Color(0.28, 0.95, 0.72), "bf_gate_arrived", "\"लो भाई, हम सब भानगढ़ किले के मुख्य द्वार तक पहुँच गए! अंदर का नज़ारा तो और भी डरावना लग रहा है...\"")
+	# Reached Main Fort Gate -> Shine flashlight on Gate Occult Seal & trigger Team Split!
+	if current_phase == FortPhase.WALK_TO_GATE and player_body.position.z <= -154.5:
+		_start_gate_seal_scene()
 	elif gate_unlocked and player_body.position.z <= -173.5:
 		current_phase = FortPhase.GATE_ARRIVED
 		stage_complete = true
