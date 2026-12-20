@@ -12,12 +12,25 @@ const WALK_SPEED: float = 5.6
 const SPRINT_SPEED: float = 9.2
 const GRAVITY: float = 14.0
 
+enum FortPhase {
+	CUTSCENE_ARRIVE,
+	GROUP_DISCUSS,
+	DRAW_FLASHLIGHTS,
+	WALK_TO_GATE,
+	FREE_ROAM,
+	GATE_ARRIVED
+}
+
+var current_phase: FortPhase = FortPhase.CUTSCENE_ARRIVE
+
 # --- PLAYER & CAMERA ---
 var player_body: CharacterBody3D
 var cam_pivot: Node3D
 var cam: Camera3D
+var cut_cam: Camera3D
+var p_torch_mesh: Node3D
 var flashlight: SpotLight3D
-var flashlight_on: bool = true
+var flashlight_on: bool = false
 var player_yaw: float = 0.0
 var cam_pitch: float = 0.04
 var is_dragging_look: bool = false
@@ -27,6 +40,18 @@ var footstep_timer: float = 0.0
 var hp: float = 100.0
 var stamina: float = 100.0
 
+# --- SUV & CUTSCENE CAST ---
+var suv_root: Node3D
+var suv_door_l: Node3D
+var suv_door_r: Node3D
+var suv_hl_spots: Array[SpotLight3D] = []
+var suv_hl_meshes: Array[MeshInstance3D] = []
+var suv_wheels: Array[Node3D] = []
+var suv_rolling: bool = false
+var cut_player: Node3D
+var friends_walking: bool = false
+var all_cast_cutscene: Array[Node3D] = []
+
 # --- PROGRESSION & INTERACTABLES ---
 var has_medkit: bool = false
 var has_potion: bool = false
@@ -34,8 +59,8 @@ var has_fort_key: bool = false
 var gate_unlocked: bool = false
 var stage_complete: bool = false
 var active_slot: int = 1
-var current_objective: String = "Search the East Baori Stepwell for the Fort Key & explore ruins."
-var objective_target: Vector3 = Vector3(34.0, 0.0, -54.0) # East Ruined Baori Stepwell!
+var current_objective: String = "Walk straight ahead with your friends to the Main Fort Gate."
+var objective_target: Vector3 = Vector3(0.0, 0.0, -161.5) # Main Arched Fort Gate!
 
 var interactables: Array[Dictionary] = []
 var friends_data: Array[Dictionary] = []
@@ -54,11 +79,16 @@ var audio_footstep: AudioStreamPlayer
 var audio_click: AudioStreamPlayer
 var audio_boom: AudioStreamPlayer
 var audio_door: AudioStreamPlayer
+var audio_engine: AudioStreamPlayer
+var audio_door_open: AudioStreamPlayer
+var audio_door_close: AudioStreamPlayer
 var audio_voice: AudioStreamPlayer
 var voice_streams: Dictionary = {}
 
 # --- UI ---
 var ui_layer: CanvasLayer
+var hud_gameplay_nodes: Array[Control] = []
+var skip_intro_btn: Button
 var hp_fill: ColorRect
 var stam_fill: ColorRect
 var compass_ctrl: Control
@@ -74,9 +104,15 @@ var subtitle_panel: PanelContainer
 var avatar_rect: TextureRect
 var speaker_lbl: Label
 var dialogue_lbl: Label
+var advance_tip_lbl: Label
 var end_card: PanelContainer
 var hotbar_slots: Array[PanelContainer] = []
 var hotbar_icons: Array[TextureRect] = []
+
+var active_dialogues: Array[Dictionary] = []
+var dialogue_idx: int = 0
+var can_advance_dialogue: bool = false
+var dialogue_done_cb: Callable
 
 var tex_avatar_player: Texture2D
 var tex_avatar_sahil: Texture2D
@@ -255,7 +291,7 @@ func _ready() -> void:
 	if CheckpointManager:
 		CheckpointManager.hide_money()
 		CheckpointManager.set_control_mode("adventure")
-		CheckpointManager.set_controls_suppressed(false)
+		CheckpointManager.set_controls_suppressed(true)
 
 	tex_avatar_player = load("res://textures/avatar_player.png")
 	tex_avatar_sahil = load("res://textures/avatar_sahil.png")
@@ -271,7 +307,7 @@ func _ready() -> void:
 	_build_friends_in_courtyard()
 	_build_ui()
 
-	_play_intro_sequence()
+	_start_arrival_cutscene()
 
 # ==============================================================
 # 1. PITCH-BLACK HAUNTED ARAVALLI ATMOSPHERE & AUDIO (NO FORT LIGHTS!)
@@ -349,11 +385,29 @@ func _setup_audio() -> void:
 	audio_door.volume_db = -2.0
 	a_root.add_child(audio_door)
 
+	audio_engine = AudioStreamPlayer.new()
+	audio_engine.stream = _load_audio_safe("res://audio/car_engine_loop.wav")
+	audio_engine.volume_db = -10.0
+	a_root.add_child(audio_engine)
+
+	audio_door_open = AudioStreamPlayer.new()
+	audio_door_open.stream = _load_audio_safe("res://audio/car_door_open.wav")
+	audio_door_open.volume_db = -2.0
+	a_root.add_child(audio_door_open)
+
+	audio_door_close = AudioStreamPlayer.new()
+	audio_door_close.stream = _load_audio_safe("res://audio/car_door_close.wav")
+	audio_door_close.volume_db = -2.0
+	a_root.add_child(audio_door_close)
+
 	audio_voice = AudioStreamPlayer.new()
 	audio_voice.volume_db = 4.5
 	a_root.add_child(audio_voice)
 
-	for k in ["bf_arrive_sahil", "bf_temple_aashu", "bf_gate_daksh"]:
+	for k in [
+		"bf_c1_dark", "bf_c2_lights", "bf_c3_haunted", "bf_c4_whatnow",
+		"bf_c5_getflash", "bf_c6_takingout", "bf_c7_forward", "bf_gate_arrived", "bf_gate_daksh"
+	]:
 		voice_streams[k] = _load_audio_safe("res://audio/%s.mp3" % k)
 
 func _play_voice(key: String) -> void:
@@ -600,11 +654,11 @@ func _build_bhangarh_fort_world() -> void:
 			ed.mesh = box_mesh_1; ed.scale = Vector3(0.14, 0.02, 7.4); ed.position = Vector3(side * 4.1, 0.065, 0.0); ed.material_override = mat_edge
 			r_seg.add_child(ed)
 
-	# PARKED DARK-BLUE RESCUE SUV RIGHT ON THE APPROACH ROAD BEHIND US!
-	var suv = _build_parked_suv(mat_iron)
-	suv.position = Vector3(2.9, 0.06, 31.6)
-	suv.rotation_degrees = Vector3(0.0, -14.0, 0.0)
-	w_root.add_child(suv)
+	# RESCUE SUV ARRIVING ON APPROACH ROAD (Starts at Z=56 -> Brakes to a stop at Z=31.6!)
+	suv_root = _build_parked_suv(mat_iron)
+	suv_root.position = Vector3(2.9, 0.06, 56.0)
+	suv_root.rotation_degrees = Vector3(0.0, 0.0, 0.0)
+	w_root.add_child(suv_root)
 	_add_collider_box(w_root, Vector3(2.2, 2.0, 4.8), Vector3(2.9, 1.0, 31.6))
 
 	# MASSIVE SURROUNDING HAUNTED ARAVALLI FOREST (320+ Shared-Mesh Trees on All 4 Sides!)
@@ -1309,6 +1363,7 @@ func _build_parked_suv(mat_iron: Material) -> Node3D:
 	var mat_glass = _create_mat(Color(0.06, 0.10, 0.14), 0.12, 0.2, Color.BLACK, 0.0, 0.72)
 	var mat_chrome = _create_mat(Color(0.62, 0.65, 0.70), 0.25, 0.85)
 	var mat_tire = _create_mat(Color(0.04, 0.04, 0.05), 0.92)
+	var mat_hl = _create_mat(Color(1.0, 0.96, 0.82), 0.1, 0.0, Color(1.0, 0.92, 0.72), 4.5)
 
 	var body_low = CSGBox3D.new()
 	body_low.size = Vector3(1.94, 0.72, 4.35); body_low.position = Vector3(0.0, 0.72, 0.0); body_low.material = mat_car
@@ -1322,27 +1377,57 @@ func _build_parked_suv(mat_iron: Material) -> Node3D:
 	var spare = CSGCylinder3D.new()
 	spare.radius = 0.34; spare.height = 0.22; spare.rotation_degrees = Vector3(90.0, 0.0, 0.0); spare.position = Vector3(0.0, 0.92, 2.25); spare.material = mat_tire
 	s_root.add_child(spare)
+
+	# Hinged Front Doors for SUV Exit Animation
+	suv_door_l = Node3D.new(); suv_door_l.position = Vector3(-0.96, 0.40, -0.78); s_root.add_child(suv_door_l)
+	var dl_mesh = CSGBox3D.new(); dl_mesh.size = Vector3(0.08, 0.95, 1.25); dl_mesh.position = Vector3(0.0, 0.48, 0.62); dl_mesh.material = mat_car
+	suv_door_l.add_child(dl_mesh)
+
+	suv_door_r = Node3D.new(); suv_door_r.position = Vector3(0.96, 0.40, -0.78); s_root.add_child(suv_door_r)
+	var dr_mesh = CSGBox3D.new(); dr_mesh.size = Vector3(0.08, 0.95, 1.25); dr_mesh.position = Vector3(0.0, 0.48, 0.62); dr_mesh.material = mat_car
+	suv_door_r.add_child(dr_mesh)
+
+	# Arrival Headlights (On while driving up -> Off when parked!)
+	for hx in [-0.70, 0.70]:
+		var h_quad = MeshInstance3D.new()
+		var bmh = BoxMesh.new(); bmh.size = Vector3(0.30, 0.16, 0.06)
+		h_quad.mesh = bmh; h_quad.position = Vector3(hx, 0.78, -2.18); h_quad.material_override = mat_hl
+		s_root.add_child(h_quad)
+		suv_hl_meshes.append(h_quad)
+
+		var spot = SpotLight3D.new()
+		spot.light_color = Color(1.0, 0.96, 0.85)
+		spot.light_energy = 8.0
+		spot.spot_range = 42.0
+		spot.spot_angle = 36.0
+		spot.shadow_enabled = false
+		spot.position = Vector3(hx, 0.78, -2.26)
+		s_root.add_child(spot)
+		suv_hl_spots.append(spot)
+
 	for sx in [-0.82, 0.82]:
 		var rail = CSGCylinder3D.new()
 		rail.radius = 0.025; rail.height = 2.4; rail.rotation_degrees = Vector3(90.0, 0.0, 0.0); rail.position = Vector3(sx, 1.72, 0.45); rail.material = mat_chrome
 		s_root.add_child(rail)
 	for wx in [-0.96, 0.96]:
 		for wz in [-1.35, 1.35]:
-			var w = CSGCylinder3D.new()
-			w.radius = 0.37; w.height = 0.24; w.rotation_degrees = Vector3(0.0, 0.0, 90.0); w.position = Vector3(wx, 0.37, wz); w.material = mat_tire
+			var w = MeshInstance3D.new()
+			var cyl = CylinderMesh.new(); cyl.top_radius = 0.37; cyl.bottom_radius = 0.37; cyl.height = 0.24
+			w.mesh = cyl; w.rotation_degrees = Vector3(0.0, 0.0, 90.0); w.position = Vector3(wx, 0.37, wz); w.material_override = mat_tire
 			s_root.add_child(w)
 			var r = CSGCylinder3D.new()
-			r.radius = 0.20; r.height = 0.26; r.rotation_degrees = Vector3(0.0, 0.0, 90.0); r.position = Vector3(wx, 0.37, wz); r.material = mat_iron
-			s_root.add_child(r)
+			r.radius = 0.20; r.height = 0.26; r.position = Vector3(0.0, 0.0, 0.0); r.material = mat_iron
+			w.add_child(r)
+			suv_wheels.append(w)
 	return s_root
 
 # ==============================================================
-# 4. PLAYER RIG & ALL 4 FRIENDS WITH FLASHLIGHTS IN COURTYARD
+# 4. PLAYER RIG, CUTSCENE CAMERA & 5 FRIENDS WITH BACKPACKS & FLASHLIGHTS
 # ==============================================================
 func _build_player_rig() -> void:
 	player_body = CharacterBody3D.new()
 	player_body.name = "PlayerBody"
-	player_body.position = Vector3(0.0, 0.0, 26.0)
+	player_body.position = Vector3(0.0, 0.0, 22.8)
 	add_child(player_body)
 
 	var col = CollisionShape3D.new()
@@ -1357,17 +1442,18 @@ func _build_player_rig() -> void:
 	player_body.add_child(cam_pivot)
 
 	cam = Camera3D.new()
-	cam.current = true
+	cam.current = false
 	cam.fov = 72.0
 	cam_pivot.add_child(cam)
 
-	# Visible 3D Handheld Torch + Strong Shadow-Casting Flashlight Beam
-	var p_torch = CSGCylinder3D.new()
-	p_torch.radius = 0.032; p_torch.height = 0.24
-	p_torch.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	p_torch.position = Vector3(0.24, -0.20, -0.32)
-	p_torch.material = _create_mat(Color(0.14, 0.14, 0.16), 0.4, 0.8)
-	cam_pivot.add_child(p_torch)
+	# Visible 3D Handheld Torch + Flashlight Beam (Off until pulled from bag!)
+	p_torch_mesh = CSGCylinder3D.new()
+	p_torch_mesh.radius = 0.032; p_torch_mesh.height = 0.24
+	p_torch_mesh.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	p_torch_mesh.position = Vector3(0.24, -0.20, -0.32)
+	p_torch_mesh.material = _create_mat(Color(0.14, 0.14, 0.16), 0.4, 0.8)
+	p_torch_mesh.visible = false
+	cam_pivot.add_child(p_torch_mesh)
 
 	flashlight = SpotLight3D.new()
 	flashlight.light_color = Color(1.0, 0.94, 0.84)
@@ -1376,28 +1462,51 @@ func _build_player_rig() -> void:
 	flashlight.spot_angle = 34.0
 	flashlight.spot_attenuation = 1.15
 	flashlight.shadow_enabled = false
+	flashlight.visible = false
 	flashlight.position = Vector3(0.24, -0.20, -0.44)
 	cam_pivot.add_child(flashlight)
 
+	# Dedicated Cutscene Camera
+	cut_cam = Camera3D.new()
+	cut_cam.current = true
+	cut_cam.fov = 64.0
+	cut_cam.position = Vector3(-3.4, 2.3, 24.5)
+	add_child(cut_cam)
+
 func _build_friends_in_courtyard() -> void:
+	# Build visible Protagonist cutscene body + 4 Companions (hidden until exiting SUV!)
+	cut_player = _build_person_model("player")
+	cut_player.visible = false
+	add_child(cut_player)
+	all_cast_cutscene.append(cut_player)
+
 	var specs = [
-		{"who": "sahil",  "pos": Vector3(-2.6, 0.0, 21.8), "yaw": PI - 0.30, "phase": 0.0},
-		{"who": "aashu",  "pos": Vector3(2.4,  0.0, 21.5), "yaw": PI + 0.32, "phase": 1.6},
-		{"who": "daksh",  "pos": Vector3(-2.2, 0.0, 24.4), "yaw": PI - 0.55, "phase": 3.1},
-		{"who": "shivam", "pos": Vector3(2.8,  0.0, 24.2), "yaw": PI + 0.52, "phase": 4.4}
+		{"who": "sahil",  "lane_x": -3.1, "lane_z": -2.2, "phase": 0.0},
+		{"who": "aashu",  "lane_x":  1.7, "lane_z": -1.6, "phase": 1.6},
+		{"who": "daksh",  "lane_x": -1.6, "lane_z": -0.6, "phase": 3.1},
+		{"who": "shivam", "lane_x":  3.2, "lane_z": -2.5, "phase": 4.4}
 	]
 	for sp in specs:
 		var m = _build_person_model(sp["who"])
-		m.position = sp["pos"]
-		m.rotation.y = sp["yaw"]
+		m.visible = false
 		add_child(m)
+		all_cast_cutscene.append(m)
 		friends_data.append({
+			"who": sp["who"],
 			"node": m,
-			"pos": sp["pos"],
-			"base_yaw": sp["yaw"],
+			"pos": Vector3.ZERO,
+			"base_yaw": PI,
+			"lane_x": sp["lane_x"],
+			"lane_z": sp["lane_z"],
 			"phase": sp["phase"],
 			"torch_pivot": m.get_node_or_null("TorchPivot"),
-			"head": m.get_node_or_null("Head")
+			"spot": m.get_node_or_null("TorchPivot/SpotLight3D"),
+			"head": m.get_node_or_null("Head"),
+			"arm_l": m.get_node_or_null("ArmL_Pivot"),
+			"arm_r": m.get_node_or_null("ArmR_Pivot"),
+			"leg_l": m.get_node_or_null("LegL_Pivot"),
+			"leg_r": m.get_node_or_null("LegR_Pivot"),
+			"moving": false
 		})
 
 func _build_person_model(who: String) -> Node3D:
@@ -1407,6 +1516,7 @@ func _build_person_model(who: String) -> Node3D:
 	var mat_shoe = _create_mat(Color(0.14, 0.14, 0.16), 0.75)
 	var mat_torch = _create_mat(Color(0.14, 0.14, 0.16), 0.4, 0.8)
 	var mat_lens = _create_mat(Color(1.0, 0.96, 0.86), 0.1, 0.0, Color(1.0, 0.94, 0.80), 4.0)
+	var mat_bag = _create_mat(Color(0.16, 0.14, 0.12), 0.85)
 
 	var mat_shirt: StandardMaterial3D
 	var mat_pants: StandardMaterial3D
@@ -1422,9 +1532,12 @@ func _build_person_model(who: String) -> Node3D:
 	elif who == "daksh":
 		mat_shirt = _create_mat(Color(0.10, 0.44, 0.38), 0.68)
 		mat_pants = _create_mat(Color(0.12, 0.13, 0.16), 0.82)
-	else:
+	elif who == "shivam":
 		mat_shirt = _create_mat(Color(0.56, 0.16, 0.18), 0.70)
 		mat_pants = _create_mat(Color(0.20, 0.22, 0.26), 0.84)
+	else:
+		mat_shirt = _create_mat(Color(0.16, 0.42, 0.48), 0.70)
+		mat_pants = _create_mat(Color(0.15, 0.16, 0.20), 0.82)
 
 	var head = CSGBox3D.new()
 	head.name = "Head"
@@ -1435,16 +1548,21 @@ func _build_person_model(who: String) -> Node3D:
 		head.add_child(eye)
 	var hair = CSGBox3D.new(); hair.size = Vector3(0.29, 0.11, 0.29); hair.position = Vector3(0.0, 0.15, 0.0); hair.material = mat_hair
 	head.add_child(hair)
+
 	var torso = CSGBox3D.new(); torso.size = Vector3(0.42, 0.56, 0.24); torso.position = Vector3(0.0, 1.10, 0.0); torso.material = mat_shirt
 	root.add_child(torso)
 
-	var arm_l = CSGBox3D.new(); arm_l.size = Vector3(0.12, 0.48, 0.12); arm_l.position = Vector3(-0.27, 1.09, 0.0); arm_l.material = mat_shirt
-	root.add_child(arm_l)
+	# Backpack on everyone's back (for pulling out flashlights!)
+	var bag = CSGBox3D.new(); bag.size = Vector3(0.32, 0.42, 0.18); bag.position = Vector3(0.0, 1.12, -0.20); bag.material = mat_bag
+	root.add_child(bag)
 
-	# Right arm raised forward holding a 3D Torch + real SpotLight3D Flashlight!
-	var arm_r_piv = Node3D.new()
-	arm_r_piv.position = Vector3(0.27, 1.30, 0.0)
-	arm_r_piv.rotation.x = -1.35
+	var arm_l_piv = Node3D.new(); arm_l_piv.name = "ArmL_Pivot"; arm_l_piv.position = Vector3(-0.27, 1.30, 0.0)
+	root.add_child(arm_l_piv)
+	var arm_l = CSGBox3D.new(); arm_l.size = Vector3(0.12, 0.46, 0.12); arm_l.position = Vector3(0.0, -0.22, 0.0); arm_l.material = mat_shirt
+	arm_l_piv.add_child(arm_l)
+
+	# Right arm starts hanging down (0.0), reaches back to bag, then raises to hold Torch!
+	var arm_r_piv = Node3D.new(); arm_r_piv.name = "ArmR_Pivot"; arm_r_piv.position = Vector3(0.27, 1.30, 0.0)
 	root.add_child(arm_r_piv)
 	var arm_r = CSGBox3D.new(); arm_r.size = Vector3(0.12, 0.46, 0.12); arm_r.position = Vector3(0.0, -0.22, 0.0); arm_r.material = mat_shirt
 	arm_r_piv.add_child(arm_r)
@@ -1453,6 +1571,7 @@ func _build_person_model(who: String) -> Node3D:
 	torch_piv.name = "TorchPivot"
 	torch_piv.position = Vector3(0.27, 1.18, 0.42)
 	torch_piv.rotation.y = PI # SpotLight3D -Z faces +Z (character forward!)
+	torch_piv.visible = false
 	root.add_child(torch_piv)
 
 	var torch_cyl = CSGCylinder3D.new()
@@ -1466,20 +1585,24 @@ func _build_person_model(who: String) -> Node3D:
 	torch_piv.add_child(torch_lens)
 
 	var spot = SpotLight3D.new()
+	spot.name = "SpotLight3D"
 	spot.light_color = Color(0.95, 0.96, 1.0)
 	spot.light_energy = 4.4
 	spot.spot_range = 34.0
 	spot.spot_angle = 28.0
 	spot.spot_attenuation = 1.2
 	spot.shadow_enabled = false
+	spot.visible = false
 	spot.position = Vector3(0.0, 0.0, -0.14)
 	torch_piv.add_child(spot)
 
-	for lx in [-0.12, 0.12]:
-		var leg = CSGBox3D.new(); leg.size = Vector3(0.15, 0.70, 0.16); leg.position = Vector3(lx, 0.45, 0.0); leg.material = mat_pants
-		root.add_child(leg)
-		var shoe = CSGBox3D.new(); shoe.size = Vector3(0.17, 0.10, 0.24); shoe.position = Vector3(lx, 0.06, 0.04); shoe.material = mat_shoe
-		root.add_child(shoe)
+	for si in [[-0.12, "LegL_Pivot"], [0.12, "LegR_Pivot"]]:
+		var lp = Node3D.new(); lp.name = si[1]; lp.position = Vector3(si[0], 0.80, 0.0)
+		root.add_child(lp)
+		var leg = CSGBox3D.new(); leg.size = Vector3(0.15, 0.70, 0.16); leg.position = Vector3(0.0, -0.35, 0.0); leg.material = mat_pants
+		lp.add_child(leg)
+		var shoe = CSGBox3D.new(); shoe.size = Vector3(0.17, 0.10, 0.24); shoe.position = Vector3(0.0, -0.74, 0.04); shoe.material = mat_shoe
+		lp.add_child(shoe)
 	return root
 
 # ==============================================================
@@ -1573,8 +1696,22 @@ func _build_ui() -> void:
 	tl_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	tl_panel.offset_left = 14; tl_panel.offset_top = 12
 	tl_panel.offset_right = 278; tl_panel.offset_bottom = 78
+	tl_panel.visible = false
 	tl_panel.add_theme_stylebox_override("panel", _h_style("obsidian", 8, 2))
 	ui_layer.add_child(tl_panel)
+	hud_gameplay_nodes.append(tl_panel)
+
+	skip_intro_btn = Button.new()
+	skip_intro_btn.text = "⏭️ SKIP INTRO"
+	skip_intro_btn.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	skip_intro_btn.offset_left = 16; skip_intro_btn.offset_top = 14
+	skip_intro_btn.offset_right = 158; skip_intro_btn.offset_bottom = 50
+	skip_intro_btn.focus_mode = Control.FOCUS_NONE
+	skip_intro_btn.add_theme_font_size_override("font_size", 12)
+	skip_intro_btn.add_theme_stylebox_override("normal", _h_style("ember_btn", 8, 2))
+	skip_intro_btn.add_theme_color_override("font_color", Color(1.0, 0.92, 0.82))
+	skip_intro_btn.pressed.connect(_skip_to_gameplay)
+	ui_layer.add_child(skip_intro_btn)
 
 	var tl_hb = HBoxContainer.new()
 	tl_hb.add_theme_constant_override("separation", 10)
@@ -1611,24 +1748,30 @@ func _build_ui() -> void:
 	compass_ctrl.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	compass_ctrl.offset_left = -210; compass_ctrl.offset_top = 12
 	compass_ctrl.offset_right = 210; compass_ctrl.offset_bottom = 44
+	compass_ctrl.visible = false
 	compass_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(compass_ctrl)
+	hud_gameplay_nodes.append(compass_ctrl)
 
 	# 3. TOP-RIGHT: Circular Tactical Minimap + Objective Quest Box cleanly below Checkpoint HUD!
 	minimap_ctrl = BhangarhMinimap.new()
 	minimap_ctrl.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	minimap_ctrl.offset_left = -182; minimap_ctrl.offset_top = 60
 	minimap_ctrl.offset_right = -16; minimap_ctrl.offset_bottom = 226
+	minimap_ctrl.visible = false
 	minimap_ctrl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui_layer.add_child(minimap_ctrl)
+	hud_gameplay_nodes.append(minimap_ctrl)
 
 	var q_panel = PanelContainer.new()
 	q_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	q_panel.offset_left = -275; q_panel.offset_top = 232
 	q_panel.offset_right = -16; q_panel.offset_bottom = 304
+	q_panel.visible = false
 	q_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	q_panel.add_theme_stylebox_override("panel", _h_style("obsidian", 8, 2))
 	ui_layer.add_child(q_panel)
+	hud_gameplay_nodes.append(q_panel)
 
 	var q_vb = VBoxContainer.new()
 	q_vb.add_theme_constant_override("separation", 3)
@@ -1650,8 +1793,10 @@ func _build_ui() -> void:
 	hb_bar.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hb_bar.offset_left = 18; hb_bar.offset_top = -78
 	hb_bar.offset_right = 278; hb_bar.offset_bottom = -16
+	hb_bar.visible = false
 	hb_bar.add_theme_constant_override("separation", 8)
 	ui_layer.add_child(hb_bar)
+	hud_gameplay_nodes.append(hb_bar)
 
 	var slot_defs = [
 		{"num": "1", "tex": _make_slot_icon_tex("flashlight"), "show": true},
@@ -1721,11 +1866,15 @@ func _build_ui() -> void:
 
 	subtitle_panel = PanelContainer.new()
 	subtitle_panel.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	subtitle_panel.offset_left = 290; subtitle_panel.offset_top = -124
-	subtitle_panel.offset_right = -290; subtitle_panel.offset_bottom = -16
+	subtitle_panel.offset_left = 200; subtitle_panel.offset_top = -146
+	subtitle_panel.offset_right = -200; subtitle_panel.offset_bottom = -16
 	subtitle_panel.visible = false
-	subtitle_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	subtitle_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	subtitle_panel.add_theme_stylebox_override("panel", _h_style("parchment_tex", 10, 2))
+	subtitle_panel.gui_input.connect(func(ev: InputEvent):
+		if (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) or (ev is InputEventScreenTouch and ev.pressed):
+			_advance_dialogue()
+	)
 	ui_layer.add_child(subtitle_panel)
 	var sub_hb = HBoxContainer.new(); sub_hb.add_theme_constant_override("separation", 12)
 	subtitle_panel.add_child(sub_hb)
@@ -1734,59 +1883,331 @@ func _build_ui() -> void:
 	sub_hb.add_child(avatar_rect)
 	var svb = VBoxContainer.new(); svb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sub_hb.add_child(svb)
-	speaker_lbl = Label.new(); speaker_lbl.add_theme_font_size_override("font_size", 14)
+	speaker_lbl = Label.new(); speaker_lbl.add_theme_font_size_override("font_size", 15)
 	svb.add_child(speaker_lbl)
 	dialogue_lbl = Label.new(); dialogue_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	dialogue_lbl.add_theme_font_size_override("font_size", 16)
+	dialogue_lbl.add_theme_font_size_override("font_size", 17)
 	dialogue_lbl.add_theme_color_override("font_color", Color(0.96, 0.92, 0.84))
 	svb.add_child(dialogue_lbl)
+	advance_tip_lbl = Label.new(); advance_tip_lbl.text = "▶ [TAP / CLICK / SPACE TO CONTINUE]"
+	advance_tip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	advance_tip_lbl.add_theme_font_size_override("font_size", 12)
+	advance_tip_lbl.add_theme_color_override("font_color", Color(0.98, 0.78, 0.40))
+	svb.add_child(advance_tip_lbl)
 
-	# 6. CHAPTER COMPLETE CARD (Climbing up toward Hidden Chamber)
+	# 6. CHAPTER COMPLETE CARD (Arrived Together at Main Fort Gate)
 	end_card = PanelContainer.new()
 	end_card.set_anchors_preset(Control.PRESET_CENTER)
-	end_card.offset_left = -335; end_card.offset_top = -170
-	end_card.offset_right = 335; end_card.offset_bottom = 170
+	end_card.offset_left = -355; end_card.offset_top = -175
+	end_card.offset_right = 355; end_card.offset_bottom = 175
 	end_card.visible = false
 	end_card.add_theme_stylebox_override("panel", _h_style("parchment_tex", 14, 3))
 	ui_layer.add_child(end_card)
 	var ec_vb = VBoxContainer.new(); ec_vb.alignment = BoxContainer.ALIGNMENT_CENTER; ec_vb.add_theme_constant_override("separation", 14)
 	end_card.add_child(ec_vb)
-	var ec_t = Label.new(); ec_t.text = "🔱 भानगढ़ किले के मुख्य द्वार के अंदर प्रवेश!"
+	var ec_t = Label.new(); ec_t.text = "🏰 भानगढ़ किले के मुख्य द्वार तक पहुँच गए!"
 	ec_t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ec_t.add_theme_font_size_override("font_size", 20)
 	ec_t.add_theme_color_override("font_color", Color(1.0, 0.86, 0.36)); ec_vb.add_child(ec_t)
 	var ec_d = Label.new()
-	ec_d.text = "कुएं से चाबी ढूँढकर आपने भानगढ़ किले का भारी मुख्य दरवाज़ा खोल दिया है!\nऊपर जलते महल और गुप्त तहखाने की सीढ़ियों पर कृपाल की तलाश जारी होगी..."
+	ec_d.text = "गाड़ी से उतरकर, अपनी-अपनी फ्लैशलाइट जलाकर पाँचों दोस्त\nघोर अंधेरे में भानगढ़ के मुख्य द्वार तक आ चुके हैं!\nअब आगे इसके अंदर क्या होगा — बताओ अगला सीन!"
 	ec_d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; ec_d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	ec_d.add_theme_font_size_override("font_size", 15); ec_d.add_theme_color_override("font_color", Color(0.96, 0.90, 0.82))
 	ec_vb.add_child(ec_d)
-	var ec_btns = HBoxContainer.new(); ec_btns.alignment = BoxContainer.ALIGNMENT_CENTER; ec_btns.add_theme_constant_override("separation", 16)
+	var ec_btns = HBoxContainer.new(); ec_btns.alignment = BoxContainer.ALIGNMENT_CENTER; ec_btns.add_theme_constant_override("separation", 12)
 	ec_vb.add_child(ec_btns)
-	var rep = Button.new(); rep.text = "🔄 EXPLORE AGAIN"; rep.custom_minimum_size = Vector2(215, 46)
+	var roam = Button.new(); roam.text = "🔍 EXPLORE RUINS"; roam.custom_minimum_size = Vector2(180, 44)
+	roam.add_theme_stylebox_override("normal", _h_style("gold_plaque", 10, 2)); roam.add_theme_color_override("font_color", Color(0.98, 0.88, 0.62))
+	roam.pressed.connect(func():
+		end_card.visible = false
+		current_phase = FortPhase.FREE_ROAM
+		stage_complete = false
+		current_objective = "Free Roam: Search East Baori Stepwell for Key & unlock Gate."
+		objective_target = Vector3(34.0, 0.0, -54.0)
+		quest_desc_lbl.text = current_objective
+		if CheckpointManager: CheckpointManager.set_controls_suppressed(false)
+	); ec_btns.add_child(roam)
+	var rep = Button.new(); rep.text = "🔄 REPLAY"; rep.custom_minimum_size = Vector2(145, 44)
 	rep.add_theme_stylebox_override("normal", _h_style("gold_plaque", 10, 2)); rep.add_theme_color_override("font_color", Color(0.98, 0.88, 0.62))
 	rep.pressed.connect(func(): get_tree().reload_current_scene()); ec_btns.add_child(rep)
-	var men = Button.new(); men.text = "🏛️ STORY CHECKPOINTS"; men.custom_minimum_size = Vector2(235, 46)
+	var men = Button.new(); men.text = "🏛️ CHECKPOINTS"; men.custom_minimum_size = Vector2(175, 44)
 	men.add_theme_stylebox_override("normal", _h_style("ember_btn", 10, 2)); men.add_theme_color_override("font_color", Color(1.0, 0.94, 0.86))
 	men.pressed.connect(func():
 		if CheckpointManager: CheckpointManager.open_menu()
 	); ec_btns.add_child(men)
 
 # ==============================================================
-# 6. GAMEPLAY, INTERACTION, VOICE & PHYSICS
+# 6. ARRIVAL CUTSCENE, GROUP DISCUSSION, GAMEPLAY & PHYSICS
 # ==============================================================
-func _play_intro_sequence() -> void:
-	_show_bubble("🎒 साहिल (SAHIL)", tex_avatar_sahil, Color(1.0, 0.82, 0.42), "bf_arrive_sahil", "\"यार यहाँ तो बिल्कुल घुप्प अंधेरा है, एक भी लाइट नहीं है! सब लोग अपनी-अपनी टॉर्च चालू रखो, चारों तरफ सिर्फ घना जंगल और खंडहर हैं!\"")
-	await get_tree().create_timer(6.2).timeout
-	if not stage_complete and not has_fort_key:
-		_show_bubble("👓 आशुतोष (AASHUTOSH)", tex_avatar_aashu, Color(0.45, 0.82, 1.0), "bf_temple_aashu", "\"ध्यान से देखना भाई लोग, इसी मंदिर और कुएं के पास किले के गुप्त तहखाने की चाबी मिल सकती है! ऊपर मैप और कम्पास पर नज़र रखना!\"")
+func _start_arrival_cutscene() -> void:
+	current_phase = FortPhase.CUTSCENE_ARRIVE
+	stage_complete = false
+	flashlight_on = false
+	if flashlight: flashlight.visible = false
+	if p_torch_mesh: p_torch_mesh.visible = false
+	if cut_cam: cut_cam.current = true
+	if cam: cam.current = false
+	for n in hud_gameplay_nodes:
+		if n: n.visible = false
+	if skip_intro_btn: skip_intro_btn.visible = true
+
+	# Place SUV back down dark Approach Road, headlights piercing pitch blackness
+	if suv_root:
+		suv_root.position = Vector3(2.9, 0.06, 56.0)
+		suv_root.rotation_degrees = Vector3(0.0, 0.0, 0.0)
+	if suv_door_l: suv_door_l.rotation_degrees = Vector3.ZERO
+	if suv_door_r: suv_door_r.rotation_degrees = Vector3.ZERO
+	for sp in suv_hl_spots: sp.visible = true
+	for hm in suv_hl_meshes: hm.visible = true
+	if cut_player: cut_player.visible = false
+	for f in friends_data:
+		var fn: Node3D = f["node"]
+		fn.visible = false
+		if f.get("torch_pivot"): f["torch_pivot"].visible = false
+		if f.get("spot"): f["spot"].visible = false
+
+	if cut_cam:
+		cut_cam.position = Vector3(-4.2, 2.25, 24.5)
+	suv_rolling = true
+	if audio_engine and audio_engine.stream: audio_engine.play()
+
+	var tw_car = create_tween()
+	tw_car.set_parallel(true)
+	tw_car.tween_property(suv_root, "position", Vector3(2.9, 0.06, 31.6), 3.1).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw_car.tween_property(suv_root, "rotation_degrees:y", -14.0, 1.3).set_delay(1.8).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	await get_tree().create_timer(3.2).timeout
+	if current_phase != FortPhase.CUTSCENE_ARRIVE: return
+
+	# Brake to stop & switch off headlights -> Pitch dark!
+	suv_rolling = false
+	if audio_engine: audio_engine.stop()
+	for sp in suv_hl_spots: sp.visible = false
+	for hm in suv_hl_meshes: hm.visible = false
+	if audio_click and audio_click.stream: audio_click.play()
+
+	await get_tree().create_timer(0.45).timeout
+	if current_phase != FortPhase.CUTSCENE_ARRIVE: return
+
+	# Open SUV doors & step all 5 friends out with backpacks (flashlights still in bags)
+	if audio_door_open and audio_door_open.stream: audio_door_open.play()
+	var tw_doors = create_tween(); tw_doors.set_parallel(true)
+	if suv_door_l: tw_doors.tween_property(suv_door_l, "rotation_degrees:y", -64.0, 0.52)
+	if suv_door_r: tw_doors.tween_property(suv_door_r, "rotation_degrees:y", 64.0, 0.52)
+
+	if cut_cam:
+		cut_cam.position = Vector3(-4.8, 2.15, 22.0)
+		cut_cam.look_at(Vector3(0.5, 1.25, 29.0), Vector3.UP)
+
+	var walk_targets: Array[Dictionary] = []
+	if cut_player:
+		cut_player.position = Vector3(1.1, 0.0, 30.6)
+		cut_player.rotation.y = PI
+		cut_player.visible = true
+		walk_targets.append({"node": cut_player, "dest": Vector3(0.0, 0.0, 22.8)})
+
+	for f in friends_data:
+		var fn: Node3D = f["node"]
+		var lx: float = f.get("lane_x", 0.0)
+		var lz: float = f.get("lane_z", -1.5)
+		fn.position = Vector3(clampf(1.6 + lx * 0.48, -3.5, 4.2), 0.0, 30.9 + absf(lx) * 0.35)
+		fn.rotation.y = PI
+		fn.visible = true
+		f["pos"] = fn.position
+		walk_targets.append({"node": fn, "dest": Vector3(lx, 0.0, 22.8 + lz)})
+
+	await get_tree().create_timer(0.55).timeout
+	if current_phase != FortPhase.CUTSCENE_ARRIVE: return
+
+	# Close doors & all 5 walk together into dark outer courtyard
+	if audio_door_close and audio_door_close.stream: audio_door_close.play()
+	var tw_close = create_tween(); tw_close.set_parallel(true)
+	if suv_door_l: tw_close.tween_property(suv_door_l, "rotation_degrees:y", 0.0, 0.45)
+	if suv_door_r: tw_close.tween_property(suv_door_r, "rotation_degrees:y", 0.0, 0.45)
+
+	friends_walking = true
+	var tw_walk = create_tween(); tw_walk.set_parallel(true)
+	for wt in walk_targets:
+		tw_walk.tween_property(wt["node"], "position", wt["dest"], 2.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	if cut_cam:
+		tw_walk.tween_property(cut_cam, "position", Vector3(0.0, 2.05, 16.5), 2.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	await get_tree().create_timer(2.4).timeout
+	if current_phase != FortPhase.CUTSCENE_ARRIVE: return
+
+	friends_walking = false
+	for cn in all_cast_cutscene:
+		_reset_cast_pose(cn)
+	for f in friends_data:
+		f["pos"] = f["node"].position
+	if cut_cam:
+		cut_cam.look_at(Vector3(0.0, 1.32, 22.2), Vector3.UP)
+
+	_run_dialogue_sequence()
+
+func _reset_cast_pose(person: Node3D) -> void:
+	if not person: return
+	for nm in ["ArmL_Pivot", "ArmR_Pivot", "LegL_Pivot", "LegR_Pivot"]:
+		var pv: Node3D = person.get_node_or_null(nm)
+		if pv: pv.rotation.x = 0.0
+
+func _run_dialogue_sequence() -> void:
+	current_phase = FortPhase.GROUP_DISCUSS
+	active_dialogues = [
+		{"spk": "😎 दक्ष (DAKSH)", "av": tex_avatar_daksh, "col": Color(0.28, 0.95, 0.72), "v": "bf_c1_dark", "txt": "\"भाई यहाँ तो पूरा घोर अंधेरा है!\""},
+		{"spk": "🔥 शिवम (SHIVAM)", "av": tex_avatar_shivam, "col": Color(1.0, 0.62, 0.28), "v": "bf_c2_lights", "txt": "\"हाँ, तो तुझे क्या लगा था यहाँ पर हमारे स्वागत में लाइट्स लगी होंगी?\""},
+		{"spk": "👓 आशुतोष (AASHUTOSH)", "av": tex_avatar_aashu, "col": Color(0.45, 0.82, 1.0), "v": "bf_c3_haunted", "txt": "\"भाई साहब, ऐसे ही थोड़ी इस जगह को इंडिया की मोस्ट हॉन्टेड प्लेस बोलते हैं!\""},
+		{"spk": "🎒 साहिल (SAHIL)", "av": tex_avatar_sahil, "col": Color(1.0, 0.82, 0.42), "v": "bf_c4_whatnow", "txt": "\"चलो, अब करना क्या है?\""},
+		{"spk": "🧭 तुम (PROTAGONIST)", "av": tex_avatar_player, "col": Color(0.98, 0.88, 0.56), "v": "bf_c5_getflash", "txt": "\"सबसे पहले तो सब अपनी-अपनी बैग से फ्लैशलाइट निकालो!\""},
+		{"spk": "😎 दक्ष (DAKSH)", "av": tex_avatar_daksh, "col": Color(0.28, 0.95, 0.72), "v": "bf_c6_takingout", "txt": "\"अरे हाँ भाई, अभी निकालते हैं!\""}
+	]
+	dialogue_idx = 0
+	dialogue_done_cb = Callable(self, "_animate_draw_flashlights")
+	_show_current_dialogue()
+
+func _show_current_dialogue() -> void:
+	if not subtitle_panel or dialogue_idx >= active_dialogues.size(): return
+	var d = active_dialogues[dialogue_idx]
+	subtitle_panel.visible = true
+	speaker_lbl.text = d["spk"]
+	speaker_lbl.add_theme_color_override("font_color", d["col"])
+	dialogue_lbl.text = d["txt"]
+	avatar_rect.texture = d["av"]
+	if advance_tip_lbl: advance_tip_lbl.visible = true
+	_play_voice(d["v"])
+	can_advance_dialogue = false
+	var my_idx = dialogue_idx
+	await get_tree().create_timer(0.35).timeout
+	if current_phase == FortPhase.GROUP_DISCUSS and dialogue_idx == my_idx:
+		can_advance_dialogue = true
+
+func _advance_dialogue() -> void:
+	if not subtitle_panel or not subtitle_panel.visible or not can_advance_dialogue: return
+	if active_dialogues.is_empty(): return
+	can_advance_dialogue = false
+	dialogue_idx += 1
+	if dialogue_idx < active_dialogues.size():
+		_show_current_dialogue()
+	else:
+		subtitle_panel.visible = false
+		active_dialogues.clear()
+		if dialogue_done_cb.is_valid():
+			dialogue_done_cb.call()
+
+func _animate_draw_flashlights() -> void:
+	if current_phase != FortPhase.GROUP_DISCUSS: return
+	current_phase = FortPhase.DRAW_FLASHLIGHTS
+
+	# Reach behind to backpacks
+	var tw_reach = create_tween(); tw_reach.set_parallel(true)
+	for cn in all_cast_cutscene:
+		var ar: Node3D = cn.get_node_or_null("ArmR_Pivot")
+		if ar: tw_reach.tween_property(ar, "rotation:x", 0.72, 0.42)
+	await get_tree().create_timer(0.48).timeout
+	if current_phase != FortPhase.DRAW_FLASHLIGHTS: return
+
+	# Pull out torches & raise arms forward
+	var tw_pull = create_tween(); tw_pull.set_parallel(true)
+	for cn in all_cast_cutscene:
+		var tp: Node3D = cn.get_node_or_null("TorchPivot")
+		if tp: tp.visible = true
+		var ar: Node3D = cn.get_node_or_null("ArmR_Pivot")
+		if ar: tw_pull.tween_property(ar, "rotation:x", -1.35, 0.45)
+
+	# Swing camera behind group so user sees all 5 beams light up the fort!
+	if cut_cam:
+		var tw_cam = create_tween()
+		tw_cam.tween_property(cut_cam, "position", Vector3(0.0, 2.35, 26.8), 0.75).set_trans(Tween.TRANS_SINE)
+
+	await get_tree().create_timer(0.55).timeout
+	if current_phase != FortPhase.DRAW_FLASHLIGHTS: return
+	if cut_cam:
+		cut_cam.look_at(Vector3(0.0, 1.35, 8.0), Vector3.UP)
+
+	# Turn ON all 5 flashlights one by one with click SFX
+	for cn in all_cast_cutscene:
+		if current_phase != FortPhase.DRAW_FLASHLIGHTS: return
+		var sp: SpotLight3D = cn.get_node_or_null("TorchPivot/SpotLight3D")
+		if sp: sp.visible = true
+		if audio_click and audio_click.stream: audio_click.play()
+		await get_tree().create_timer(0.16).timeout
+	if current_phase != FortPhase.DRAW_FLASHLIGHTS: return
+
+	await get_tree().create_timer(0.35).timeout
+	if current_phase != FortPhase.DRAW_FLASHLIGHTS: return
+
+	# Final line before gameplay: Sahil rallies everyone forward
+	current_phase = FortPhase.GROUP_DISCUSS
+	active_dialogues = [
+		{"spk": "🎒 साहिल (SAHIL)", "av": tex_avatar_sahil, "col": Color(1.0, 0.82, 0.42), "v": "bf_c7_forward", "txt": "\"चलो भाई लोग, अब हिम्मत जुटाते हैं और आगे बढ़ते हैं!\""}
+	]
+	dialogue_idx = 0
+	dialogue_done_cb = Callable(self, "_enter_walk_to_gate")
+	_show_current_dialogue()
+
+func _skip_to_gameplay() -> void:
+	_enter_walk_to_gate()
+
+func _enter_walk_to_gate() -> void:
+	if current_phase in [FortPhase.WALK_TO_GATE, FortPhase.FREE_ROAM, FortPhase.GATE_ARRIVED]:
+		return
+	current_phase = FortPhase.WALK_TO_GATE
+	suv_rolling = false
+	friends_walking = false
+	can_advance_dialogue = false
+	active_dialogues.clear()
+	if audio_engine: audio_engine.stop()
+
+	# Park SUV cleanly
+	if suv_root:
+		suv_root.position = Vector3(2.9, 0.06, 31.6)
+		suv_root.rotation_degrees = Vector3(0.0, -14.0, 0.0)
+	if suv_door_l: suv_door_l.rotation_degrees = Vector3.ZERO
+	if suv_door_r: suv_door_r.rotation_degrees = Vector3.ZERO
+	for sp in suv_hl_spots: sp.visible = false
+	for hm in suv_hl_meshes: hm.visible = false
+
+	if subtitle_panel: subtitle_panel.visible = false
+	if skip_intro_btn: skip_intro_btn.visible = false
+	if cut_player: cut_player.visible = false
+	if cut_cam: cut_cam.current = false
+	if cam: cam.current = true
+
+	# Activate playable Protagonist with flashlight ON
+	player_body.position = Vector3(0.0, 0.0, 22.8)
+	player_yaw = 0.0
+	cam_pitch = 0.04
+	flashlight_on = true
+	if p_torch_mesh: p_torch_mesh.visible = true
+	if flashlight: flashlight.visible = true
+
+	# Position all 4 companions alongside player with torches ON
+	for f in friends_data:
+		var fn: Node3D = f["node"]
+		var lx: float = f.get("lane_x", 0.0)
+		var lz: float = f.get("lane_z", -1.5)
+		fn.position = Vector3(lx, 0.0, 22.8 + lz)
+		fn.rotation.y = PI
+		fn.visible = true
+		f["pos"] = fn.position
+		_reset_cast_pose(fn)
+		if f.get("arm_r"): f["arm_r"].rotation.x = -1.35
+		if f.get("torch_pivot"): f["torch_pivot"].visible = true
+		if f.get("spot"): f["spot"].visible = true
+
+	for n in hud_gameplay_nodes:
+		if n: n.visible = true
+	if quest_desc_lbl: quest_desc_lbl.text = current_objective
+	if CheckpointManager: CheckpointManager.set_controls_suppressed(false)
+	_show_toast("🔦 सबकी टॉर्च चालू है! दोस्तों के साथ सीधे मुख्य द्वार (N) तक चलो!", 4.2)
 
 func _show_bubble(spk: String, av: Texture2D, col: Color, v_key: String, txt: String) -> void:
 	if not subtitle_panel: return
 	subtitle_panel.visible = true
 	speaker_lbl.text = spk; speaker_lbl.add_theme_color_override("font_color", col)
 	dialogue_lbl.text = txt; avatar_rect.texture = av
+	if advance_tip_lbl: advance_tip_lbl.visible = false
 	_play_voice(v_key)
-	await get_tree().create_timer(5.5).timeout
-	if dialogue_lbl.text == txt:
+	await get_tree().create_timer(6.0).timeout
+	if dialogue_lbl.text == txt and active_dialogues.is_empty():
 		subtitle_panel.visible = false
 
 func _show_toast(msg: String, dur: float = 3.5) -> void:
@@ -1800,6 +2221,7 @@ func _select_hotbar_slot(slot_num: int) -> void:
 	if slot_num == 1:
 		flashlight_on = not flashlight_on
 		if flashlight: flashlight.visible = flashlight_on
+		if p_torch_mesh: p_torch_mesh.visible = flashlight_on
 		if audio_click and audio_click.stream: audio_click.play()
 		_show_toast("🔦 टॉर्च " + ("चालू" if flashlight_on else "बंद"), 1.6)
 	elif slot_num == 2 and has_medkit:
@@ -1875,12 +2297,19 @@ func _trigger_nearest_interact() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_F: _select_hotbar_slot(1)
-		elif event.keycode == KEY_1: _select_hotbar_slot(1)
-		elif event.keycode == KEY_2: _select_hotbar_slot(2)
-		elif event.keycode == KEY_3: _select_hotbar_slot(3)
-		elif event.keycode == KEY_4: _select_hotbar_slot(4)
-		elif event.keycode == KEY_E: _trigger_nearest_interact()
+		if current_phase == FortPhase.GROUP_DISCUSS and (event.keycode == KEY_SPACE or event.keycode == KEY_ENTER):
+			_advance_dialogue()
+			return
+		if current_phase in [FortPhase.WALK_TO_GATE, FortPhase.FREE_ROAM]:
+			if event.keycode == KEY_F: _select_hotbar_slot(1)
+			elif event.keycode == KEY_1: _select_hotbar_slot(1)
+			elif event.keycode == KEY_2: _select_hotbar_slot(2)
+			elif event.keycode == KEY_3: _select_hotbar_slot(3)
+			elif event.keycode == KEY_4: _select_hotbar_slot(4)
+			elif event.keycode == KEY_E: _trigger_nearest_interact()
+
+	if not (current_phase in [FortPhase.WALK_TO_GATE, FortPhase.FREE_ROAM]):
+		return
 
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed and event.position.y > 70 and event.position.y < 600:
@@ -1899,6 +2328,18 @@ func _input(event: InputEvent) -> void:
 		player_yaw -= event.relative.x * 0.0052
 		cam_pitch = clampf(cam_pitch - event.relative.y * 0.0042, -0.55, 0.65)
 
+func _animate_limbs(person: Node3D, t: float, swing_right_arm: bool) -> void:
+	if not person: return
+	var sw = sin(t * 7.8) * 0.52
+	var ll: Node3D = person.get_node_or_null("LegL_Pivot")
+	var lr: Node3D = person.get_node_or_null("LegR_Pivot")
+	var al: Node3D = person.get_node_or_null("ArmL_Pivot")
+	var ar: Node3D = person.get_node_or_null("ArmR_Pivot")
+	if ll: ll.rotation.x = sw
+	if lr: lr.rotation.x = -sw
+	if al: al.rotation.x = -sw * 0.65
+	if ar and swing_right_arm: ar.rotation.x = sw * 0.65
+
 func _physics_process(delta: float) -> void:
 	if stage_complete: return
 	anim_time += delta
@@ -1907,15 +2348,56 @@ func _physics_process(delta: float) -> void:
 		toast_timer -= delta
 		if toast_timer <= 0.0 and toast_panel: toast_panel.visible = false
 
-	# Sweep all 4 friends' flashlights nervously across the pitch-black ruins & forest!
+	# Cutscene Phase 1: SUV rolling in / friends exiting & walking to courtyard
+	if current_phase == FortPhase.CUTSCENE_ARRIVE:
+		if suv_rolling:
+			for w in suv_wheels:
+				w.rotate_object_local(Vector3.UP, -delta * 9.5)
+			if cut_cam and suv_root:
+				cut_cam.look_at(suv_root.position + Vector3(0.0, 1.0, 0.0), Vector3.UP)
+		if friends_walking:
+			for idx in range(all_cast_cutscene.size()):
+				_animate_limbs(all_cast_cutscene[idx], anim_time + float(idx) * 0.7, true)
+		return
+
+	# Cutscene Phase 2 & 3: Interactive Group Discussion / Drawing Flashlights
+	if current_phase in [FortPhase.GROUP_DISCUSS, FortPhase.DRAW_FLASHLIGHTS]:
+		for f in friends_data:
+			var ph: float = f.get("phase", 0.0)
+			var hd: Node3D = f.get("head", null)
+			if hd: hd.rotation.y = sin(anim_time * 1.1 + ph) * 0.25
+		return
+
+	# Playable Walk-to-Gate & Free-Roam Companion AI + Sweeping Torch Beams
 	for f in friends_data:
 		var fn: Node3D = f["node"]
 		var ph: float = f.get("phase", 0.0)
-		var sweep = sin(anim_time * 0.85 + ph) * 0.48
-		fn.rotation.y = f.get("base_yaw", PI) + sweep
+		var sweep = sin(anim_time * 0.85 + ph) * 0.42
+		if current_phase == FortPhase.WALK_TO_GATE:
+			var lx: float = f.get("lane_x", 0.0)
+			var lz: float = f.get("lane_z", -1.5)
+			var dest = Vector3(clampf(lx + player_body.position.x * 0.45, -4.6, 4.6), 0.0, maxf(-159.5, player_body.position.z + lz))
+			var diff = Vector3(dest.x - fn.position.x, 0.0, dest.z - fn.position.z)
+			var dist = diff.length()
+			if dist > 0.14:
+				var fspd = minf(WALK_SPEED * 1.15, dist / maxf(delta, 0.001))
+				fn.position += diff.normalized() * fspd * delta
+				fn.rotation.y = lerp_angle(fn.rotation.y, atan2(diff.x, diff.z), delta * 6.0)
+				_animate_limbs(fn, anim_time + ph, false)
+			else:
+				fn.rotation.y = lerp_angle(fn.rotation.y, PI + sweep * 0.55, delta * 3.5)
+				var ll: Node3D = f.get("leg_l", null)
+				var lr: Node3D = f.get("leg_r", null)
+				var al: Node3D = f.get("arm_l", null)
+				if ll: ll.rotation.x = lerpf(ll.rotation.x, 0.0, delta * 8.0)
+				if lr: lr.rotation.x = lerpf(lr.rotation.x, 0.0, delta * 8.0)
+				if al: al.rotation.x = lerpf(al.rotation.x, 0.0, delta * 8.0)
+		else:
+			fn.rotation.y = f.get("base_yaw", PI) + sweep
+		f["pos"] = fn.position
 		var tp: Node3D = f.get("torch_pivot", null)
 		if tp:
-			tp.rotation.x = sin(anim_time * 1.4 + ph) * 0.14 - 0.05
+			tp.rotation.x = sin(anim_time * 1.4 + ph) * 0.12 - 0.05
 		var hd: Node3D = f.get("head", null)
 		if hd:
 			hd.rotation.y = sweep * 0.35
@@ -2005,8 +2487,15 @@ func _physics_process(delta: float) -> void:
 	else:
 		interact_prompt.visible = false
 
-	# Reach inside unlocked Main Fort Gate & ascend steps -> Trigger Chapter Complete
-	if gate_unlocked and player_body.position.z <= -173.5:
+	# Walked together straight to Main Fort Gate -> Gate Arrival!
+	if current_phase == FortPhase.WALK_TO_GATE and player_body.position.z <= -154.0:
+		current_phase = FortPhase.GATE_ARRIVED
 		stage_complete = true
 		if CheckpointManager: CheckpointManager.set_controls_suppressed(true)
-		end_card.visible = true
+		if end_card: end_card.visible = true
+		_show_bubble("😎 दक्ष (DAKSH)", tex_avatar_daksh, Color(0.28, 0.95, 0.72), "bf_gate_arrived", "\"लो भाई, हम सब भानगढ़ किले के मुख्य द्वार तक पहुँच गए! अंदर का नज़ारा तो और भी डरावना लग रहा है...\"")
+	elif gate_unlocked and player_body.position.z <= -173.5:
+		current_phase = FortPhase.GATE_ARRIVED
+		stage_complete = true
+		if CheckpointManager: CheckpointManager.set_controls_suppressed(true)
+		if end_card: end_card.visible = true
