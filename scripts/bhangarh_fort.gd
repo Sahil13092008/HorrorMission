@@ -359,18 +359,54 @@ func _setup_moonlit_atmosphere() -> void:
 	env.fog_density = 0.011
 	env.fog_sky_affect = 0.48
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.12
+	env.tonemap_white = 4.2
 	env.glow_enabled = true
-	env.glow_intensity = 0.72
-	env.glow_bloom = 0.18
+	env.glow_normalized = true
+	env.glow_intensity = 0.92
+	env.glow_strength = 1.05
+	env.glow_bloom = 0.28
+	env.glow_hdr_threshold = 0.82
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+
+	# Filmic Split-Tone Color Grading (Cool Indigo Shadows -> Warm Amber Highlights)
+	var cg_grad = Gradient.new()
+	cg_grad.set_color(0, Color(0.03, 0.05, 0.12))
+	cg_grad.add_point(0.32, Color(0.28, 0.34, 0.46))
+	cg_grad.add_point(0.68, Color(0.76, 0.72, 0.68))
+	cg_grad.set_color(1, Color(1.0, 0.95, 0.86))
+	var cg_tex = GradientTexture1D.new()
+	cg_tex.gradient = cg_grad
+	cg_tex.width = 64
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.04
+	env.adjustment_contrast = 1.14
+	env.adjustment_saturation = 1.16
+	env.adjustment_color_correction = cg_tex
 	world_env.environment = env
 	add_child(world_env)
 
+	# 3-Point Softbox Moonlight Key & Architectural Bounce Fill Rig
 	var moon_dir = DirectionalLight3D.new()
-	moon_dir.light_color = Color(0.55, 0.74, 1.0)
+	moon_dir.light_color = Color(0.62, 0.78, 1.0)
 	moon_dir.light_energy = 0.56
 	moon_dir.shadow_enabled = false
-	moon_dir.rotation_degrees = Vector3(-36.0, 24.0, 0.0)
+	moon_dir.rotation_degrees = Vector3(-30.0, 22.0, 0.0)
 	add_child(moon_dir)
+
+	var softbox_fill = DirectionalLight3D.new()
+	softbox_fill.light_color = Color(0.24, 0.36, 0.72)
+	softbox_fill.light_energy = 0.24
+	softbox_fill.shadow_enabled = false
+	softbox_fill.rotation_degrees = Vector3(52.0, -145.0, 0.0)
+	add_child(softbox_fill)
+
+	var softbox_rim = DirectionalLight3D.new()
+	softbox_rim.light_color = Color(0.45, 0.58, 0.92)
+	softbox_rim.light_energy = 0.16
+	softbox_rim.shadow_enabled = false
+	softbox_rim.rotation_degrees = Vector3(-72.0, 160.0, 0.0)
+	add_child(softbox_rim)
 
 	# Glowing Full Moon + Soft Indigo Halo + Starfield
 	var moon = CSGSphere3D.new()
@@ -508,25 +544,175 @@ func _get_masonry_tex() -> Texture2D:
 	cached_masonry_tex = ImageTexture.create_from_image(img)
 	return cached_masonry_tex
 
+var cached_stone_albedo_noise: Texture2D = null
+var cached_stone_rough_noise: Texture2D = null
+var cached_stone_normal_noise: Texture2D = null
+var cached_halo_tex: Texture2D = null
+
+func _ensure_procedural_pbr_maps() -> void:
+	if cached_stone_normal_noise: return
+	var n_alb = FastNoiseLite.new(); n_alb.frequency = 0.07; n_alb.fractal_octaves = 4
+	var grad_a = Gradient.new()
+	grad_a.set_color(0, Color(0.70, 0.66, 0.62))
+	grad_a.set_color(1, Color(1.0, 0.98, 0.95))
+	var ta = NoiseTexture2D.new(); ta.width = 256; ta.height = 256; ta.seamless = true; ta.noise = n_alb; ta.color_ramp = grad_a
+	cached_stone_albedo_noise = ta
+
+	var n_rgh = FastNoiseLite.new(); n_rgh.seed = 712; n_rgh.frequency = 0.045; n_rgh.fractal_octaves = 3
+	var grad_r = Gradient.new()
+	grad_r.set_color(0, Color(0.42, 0.42, 0.42))
+	grad_r.set_color(1, Color(0.96, 0.96, 0.96))
+	var tr = NoiseTexture2D.new(); tr.width = 128; tr.height = 128; tr.seamless = true; tr.noise = n_rgh; tr.color_ramp = grad_r
+	cached_stone_rough_noise = tr
+
+	var n_bmp = FastNoiseLite.new(); n_bmp.seed = 903; n_bmp.frequency = 0.09; n_bmp.fractal_octaves = 4
+	var tb = NoiseTexture2D.new(); tb.width = 256; tb.height = 256; tb.seamless = true; tb.noise = n_bmp; tb.as_normal_map = true; tb.bump_strength = 8.5
+	cached_stone_normal_noise = tb
+
+func _get_halo_tex() -> Texture2D:
+	if cached_halo_tex: return cached_halo_tex
+	var sz = 64
+	var img = Image.create(sz, sz, false, Image.FORMAT_RGBA8)
+	var c = Vector2(32.0, 32.0)
+	for y in range(sz):
+		for x in range(sz):
+			var d = clampf(Vector2(x, y).distance_to(c) / 31.0, 0.0, 1.0)
+			var a = pow(1.0 - d, 2.6)
+			img.set_pixel(x, y, Color(1.0, 0.72, 0.32, a))
+	cached_halo_tex = ImageTexture.create_from_image(img)
+	return cached_halo_tex
+
+func _make_water_refraction_mat(tint: Color) -> ShaderMaterial:
+	var sh = Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode blend_mix, depth_draw_always, cull_back;
+uniform sampler2D SCREEN_TEXTURE : hint_screen_texture, filter_linear_mipmap;
+uniform vec3 water_tint : source_color = vec3(0.10, 0.45, 0.75);
+void fragment() {
+	vec2 uv1 = UV * 6.0 + vec2(TIME * 0.14, TIME * 0.09);
+	vec2 uv2 = UV * 11.0 - vec2(TIME * 0.11, TIME * 0.16);
+	float w1 = sin(uv1.x * 3.1 + cos(uv1.y * 2.7)) * 0.5 + 0.5;
+	float w2 = cos(uv2.x * 4.3 - sin(uv2.y * 3.9)) * 0.5 + 0.5;
+	float wave = (w1 + w2) * 0.5;
+	vec3 nrm = normalize(vec3((w1 - 0.5) * 0.42, 1.0, (w2 - 0.5) * 0.42));
+	NORMAL = normalize((VIEW_MATRIX * vec4(nrm, 0.0)).xyz);
+	vec2 ref_uv = clamp(SCREEN_UV + nrm.xz * 0.032, vec2(0.002), vec2(0.998));
+	vec3 bg = texture(SCREEN_TEXTURE, ref_uv).rgb;
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	vec3 glint = vec3(0.38, 0.84, 1.0) * smoothstep(0.66, 0.96, wave);
+	ALBEDO = mix(mix(bg * 0.78, water_tint, 0.34), vec3(0.38, 0.74, 1.0), fres * 0.65) + glint * 0.28;
+	EMISSION = water_tint * 0.36 + glint * 0.34;
+	ROUGHNESS = 0.06;
+	METALLIC = 0.15;
+}
+"""
+	var sm = ShaderMaterial.new()
+	sm.shader = sh
+	sm.set_shader_parameter("water_tint", Vector3(tint.r, tint.g, tint.b))
+	return sm
+
+func _make_volumetric_steam_mat(col: Color, opacity: float = 0.34) -> ShaderMaterial:
+	var sh = Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled;
+uniform vec3 steam_color : source_color = vec3(0.30, 0.48, 0.86);
+uniform float steam_alpha = 0.34;
+float hash2(vec2 p) {
+	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash2(i), hash2(i + vec2(1.0, 0.0)), f.x),
+	           mix(hash2(i + vec2(0.0, 1.0)), hash2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void fragment() {
+	vec2 p = UV * 3.4 + vec2(TIME * 0.06, -TIME * 0.12);
+	float n = vnoise(p) * 0.6 + vnoise(p * 2.2 - vec2(TIME * 0.08, 0.0)) * 0.4;
+	float edge = smoothstep(0.50, 0.12, length(UV - vec2(0.5)));
+	ALBEDO = steam_color;
+	ALPHA = n * edge * steam_alpha;
+}
+"""
+	var sm = ShaderMaterial.new()
+	sm.shader = sh
+	sm.set_shader_parameter("steam_color", Vector3(col.r, col.g, col.b))
+	sm.set_shader_parameter("steam_alpha", opacity)
+	return sm
+
+func _attach_dof_lens(target_cam: Camera3D) -> void:
+	if not target_cam: return
+	var q = QuadMesh.new()
+	q.size = Vector2(2.0, 2.0)
+	var mi = MeshInstance3D.new()
+	mi.mesh = q
+	mi.extra_cull_margin = 16384.0
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sh = Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_disabled;
+uniform sampler2D SCREEN_TEXTURE : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D DEPTH_TEXTURE : hint_depth_texture, filter_nearest;
+void vertex() {
+	POSITION = vec4(VERTEX.xy, 0.0, 1.0);
+}
+void fragment() {
+	float d = texture(DEPTH_TEXTURE, SCREEN_UV).x;
+	vec4 view_pos = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+	view_pos.xyz /= max(view_pos.w, 0.0001);
+	float dist = -view_pos.z;
+	float coc_norm = clamp((dist - 36.0) / 68.0, 0.0, 1.0);
+	float coc = coc_norm * 0.0032;
+	vec3 col = vec3(0.0);
+	if (coc_norm > 0.02) {
+		vec3 acc = texture(SCREEN_TEXTURE, SCREEN_UV).rgb;
+		acc += texture(SCREEN_TEXTURE, clamp(SCREEN_UV + vec2( coc,  0.0), vec2(0.002), vec2(0.998))).rgb;
+		acc += texture(SCREEN_TEXTURE, clamp(SCREEN_UV + vec2(-coc,  0.0), vec2(0.002), vec2(0.998))).rgb;
+		acc += texture(SCREEN_TEXTURE, clamp(SCREEN_UV + vec2( 0.0,  coc * 1.6), vec2(0.002), vec2(0.998))).rgb;
+		acc += texture(SCREEN_TEXTURE, clamp(SCREEN_UV + vec2( 0.0, -coc * 1.6), vec2(0.002), vec2(0.998))).rgb;
+		acc += texture(SCREEN_TEXTURE, clamp(SCREEN_UV + vec2( coc * 0.7,  coc * 1.1), vec2(0.002), vec2(0.998))).rgb;
+		acc += texture(SCREEN_TEXTURE, clamp(SCREEN_UV + vec2(-coc * 0.7, -coc * 1.1), vec2(0.002), vec2(0.998))).rgb;
+		col = acc / 7.0;
+	}
+	ALBEDO = col;
+	ALPHA = coc_norm * 0.85;
+}
+"""
+	var sm = ShaderMaterial.new()
+	sm.shader = sh
+	sm.render_priority = 20
+	mi.material_override = sm
+	target_cam.add_child(mi)
+
 func _create_stone_pbr(col: Color, bump: float = 0.16, freq: float = 1.8, rough: float = 0.92, use_masonry: bool = false) -> StandardMaterial3D:
+	_ensure_procedural_pbr_maps()
 	var mat = StandardMaterial3D.new()
 	mat.albedo_color = col
 	mat.roughness = rough
+	mat.roughness_texture = cached_stone_rough_noise
+	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 	mat.metallic = 0.0
 	mat.uv1_triplanar = true
 	mat.uv1_world_triplanar = true
 	mat.uv1_scale = Vector3(0.32, 0.32, 0.32)
 	if use_masonry:
 		mat.albedo_texture = _get_masonry_tex()
+	else:
+		mat.albedo_texture = cached_stone_albedo_noise
 	var noise = FastNoiseLite.new()
-	noise.frequency = freq * 0.04
-	noise.fractal_octaves = 2
+	noise.frequency = freq * 0.055
+	noise.fractal_octaves = 3
 	var n_tex = NoiseTexture2D.new()
-	n_tex.width = 128; n_tex.height = 128
+	n_tex.width = 192; n_tex.height = 192; n_tex.seamless = true
 	n_tex.noise = noise
 	n_tex.as_normal_map = true
-	n_tex.bump_strength = bump * 4.5
+	n_tex.bump_strength = bump * 6.5
 	mat.normal_enabled = true
+	mat.normal_scale = 1.35
 	mat.normal_texture = n_tex
 	return mat
 
@@ -569,9 +755,26 @@ func _add_warm_fire_light(parent: Node3D, pos: Vector3, col: Color, energy: floa
 	l.light_color = col
 	l.light_energy = energy
 	l.omni_range = rng_m
+	l.shadow_enabled = false
 	l.position = pos
 	parent.add_child(l)
 	flickering_lights.append({"light": l, "base": energy, "phase": phase_off})
+
+	# Soft Practical Light Halo Glow Sprite
+	var h_quad = MeshInstance3D.new()
+	var h_qm = QuadMesh.new(); h_qm.size = Vector2(1.45, 1.45)
+	h_quad.mesh = h_qm
+	h_quad.position = pos
+	var hm = StandardMaterial3D.new()
+	hm.albedo_texture = _get_halo_tex()
+	hm.albedo_color = Color(col.r, col.g, col.b, 0.65)
+	hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	hm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	hm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	hm.no_depth_test = false
+	h_quad.material_override = hm
+	parent.add_child(h_quad)
 
 # ==============================================================
 # 3. BUILD COMPLETE BHANGARH COURTYARD, TEMPLE, WELL, GATE & PALACE
@@ -676,58 +879,121 @@ func _build_bhangarh_fort_world() -> void:
 		mm_stone_res.set_instance_color(i, mm_stone_cols[i])
 	var mm_stone_inst = MultiMeshInstance3D.new()
 	mm_stone_inst.multimesh = mm_stone_res
+	_ensure_procedural_pbr_maps()
 	var mat_mm_stone = StandardMaterial3D.new()
 	mat_mm_stone.vertex_color_use_as_albedo = true
+	mat_mm_stone.albedo_texture = cached_stone_albedo_noise
 	mat_mm_stone.roughness = 0.88
+	mat_mm_stone.roughness_texture = cached_stone_rough_noise
+	mat_mm_stone.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	mat_mm_stone.normal_enabled = true
+	mat_mm_stone.normal_scale = 1.65
+	mat_mm_stone.normal_texture = cached_stone_normal_noise
+	mat_mm_stone.uv1_triplanar = true
+	mat_mm_stone.uv1_world_triplanar = true
+	mat_mm_stone.uv1_scale = Vector3(0.42, 0.42, 0.42)
 	mm_stone_inst.material_override = mat_mm_stone
 	w_root.add_child(mm_stone_inst)
 
-	# 2. DESERT GRASS TUFTS SPROUTING BETWEEN STONE SEAMS & COURTYARD (MultiMesh!)
-	var grass_mesh = BoxMesh.new(); grass_mesh.size = Vector3(0.055, 0.46, 0.055)
+	# 1b. INSTANCE SCATTERING: 1,200 Pebbles, Crumbled Bricks & Stone Chips along Edges!
+	var mm_pebble_res = MultiMesh.new()
+	mm_pebble_res.transform_format = MultiMesh.TRANSFORM_3D
+	mm_pebble_res.use_colors = true
+	mm_pebble_res.mesh = sph_mesh_1
+	var mm_pebble_xforms: Array[Transform3D] = []
+	var mm_pebble_cols: Array[Color] = []
+	for pi in range(1200):
+		var px = rng.randf_range(-44.0, 44.0)
+		var pz = rng.randf_range(-198.0, 26.0)
+		if absf(px) < 4.3 and rng.randf() < 0.78:
+			px = (1.0 if px >= 0.0 else -1.0) * rng.randf_range(4.3, 9.2)
+		var sc = Vector3(rng.randf_range(0.08, 0.28), rng.randf_range(0.05, 0.16), rng.randf_range(0.08, 0.28))
+		var bs = Basis().rotated(Vector3.UP, rng.randf_range(0.0, TAU)).rotated(Vector3.RIGHT, rng.randf_range(-0.3, 0.3)).scaled(sc)
+		mm_pebble_xforms.append(Transform3D(bs, Vector3(px, sc.y * 0.45, pz)))
+		var pv = rng.randf_range(-0.10, 0.08)
+		mm_pebble_cols.append(Color(0.46 + pv, 0.39 + pv, 0.32 + pv))
+	mm_pebble_res.instance_count = mm_pebble_xforms.size()
+	for i in range(mm_pebble_xforms.size()):
+		mm_pebble_res.set_instance_transform(i, mm_pebble_xforms[i])
+		mm_pebble_res.set_instance_color(i, mm_pebble_cols[i])
+	var mm_pebble_inst = MultiMeshInstance3D.new()
+	mm_pebble_inst.multimesh = mm_pebble_res
+	mm_pebble_inst.material_override = mat_mm_stone
+	w_root.add_child(mm_pebble_inst)
+
+	# 2. DESERT GRASS TUFTS SPROUTING BETWEEN STONE SEAMS & COURTYARD (MultiMesh + Wind Sway!)
+	var grass_mesh = BoxMesh.new(); grass_mesh.size = Vector3(0.055, 0.48, 0.055)
 	var mm_grass_res = MultiMesh.new()
 	mm_grass_res.transform_format = MultiMesh.TRANSFORM_3D
 	mm_grass_res.use_colors = true
 	mm_grass_res.mesh = grass_mesh
 	var mm_grass_xforms: Array[Transform3D] = []
 	var mm_grass_cols: Array[Color] = []
-	for gi in range(1100):
+	for gi in range(1400):
 		var gx = rng.randf_range(-46.0, 46.0)
 		var gz = rng.randf_range(-198.0, 26.0)
 		if absf(gx) < 4.6 and rng.randf() < 0.72:
-			gx = (1.0 if gx >= 0.0 else -1.0) * rng.randf_range(4.4, 7.6)
-		var g_h = rng.randf_range(0.65, 1.35)
-		var bs = Basis().rotated(Vector3.UP, rng.randf_range(0.0, TAU)).rotated(Vector3.RIGHT, rng.randf_range(-0.28, 0.28)).scaled(Vector3(1.0, g_h, 1.0))
+			gx = (1.0 if gx >= 0.0 else -1.0) * rng.randf_range(4.4, 7.8)
+		var g_h = rng.randf_range(0.65, 1.45)
+		var bs = Basis().rotated(Vector3.UP, rng.randf_range(0.0, TAU)).rotated(Vector3.RIGHT, rng.randf_range(-0.30, 0.30)).scaled(Vector3(1.0, g_h, 1.0))
 		mm_grass_xforms.append(Transform3D(bs, Vector3(gx, 0.18 * g_h, gz)))
-		var gv = rng.randf_range(-0.05, 0.05)
-		mm_grass_cols.append(Color(0.26 + gv, 0.23 + gv, 0.15 + gv))
+		var gv = rng.randf_range(-0.06, 0.06)
+		mm_grass_cols.append(Color(0.27 + gv, 0.24 + gv, 0.15 + gv))
 	mm_grass_res.instance_count = mm_grass_xforms.size()
 	for i in range(mm_grass_xforms.size()):
 		mm_grass_res.set_instance_transform(i, mm_grass_xforms[i])
 		mm_grass_res.set_instance_color(i, mm_grass_cols[i])
 	var mm_grass_inst = MultiMeshInstance3D.new()
 	mm_grass_inst.multimesh = mm_grass_res
-	var mat_grass = StandardMaterial3D.new()
-	mat_grass.vertex_color_use_as_albedo = true
-	mat_grass.roughness = 0.94
+	var grass_sh = Shader.new()
+	grass_sh.code = """
+shader_type spatial;
+render_mode cull_disabled;
+void vertex() {
+	float h = clamp(VERTEX.y + 0.24, 0.0, 0.6);
+	vec3 wpos = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	VERTEX.x += sin(TIME * 2.2 + wpos.x * 0.7 + wpos.z * 0.5) * 0.14 * h;
+	VERTEX.z += cos(TIME * 1.7 + wpos.z * 0.6) * 0.08 * h;
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+	ROUGHNESS = 0.92;
+}
+"""
+	var mat_grass = ShaderMaterial.new()
+	mat_grass.shader = grass_sh
 	mm_grass_inst.material_override = mat_grass
 	w_root.add_child(mm_grass_inst)
 
-	# 3. RIGHT COURTYARD GLOWING STEPWELL WATER POOL (KUND — Like Reference Video!)
+	# 3. RIGHT COURTYARD STEPWELL POOL (KUND) WITH UNDERWATER STEPS & REAL SCREEN-SPACE WATER REFRACTION!
 	var kund = Node3D.new()
 	kund.position = Vector3(10.0, 0.0, 4.5)
 	w_root.add_child(kund)
 	_add_collider_box(kund, Vector3(7.4, 1.2, 9.6), Vector3(0.0, 0.6, 0.0))
 	for kx in [-3.4, 3.4]:
 		var kw = MeshInstance3D.new(); kw.mesh = box_mesh_1
-		kw.scale = Vector3(0.75, 0.65, 9.8); kw.position = Vector3(kx, 0.32, 0.0); kw.material_override = mat_stone
+		kw.scale = Vector3(0.75, 0.68, 9.8); kw.position = Vector3(kx, 0.34, 0.0); kw.material_override = mat_stone
 		kund.add_child(kw)
 	for kz in [-4.5, 4.5]:
 		var kw = MeshInstance3D.new(); kw.mesh = box_mesh_1
-		kw.scale = Vector3(7.5, 0.65, 0.75); kw.position = Vector3(0.0, 0.32, kz); kw.material_override = mat_stone
+		kw.scale = Vector3(7.5, 0.68, 0.75); kw.position = Vector3(0.0, 0.34, kz); kw.material_override = mat_stone
 		kund.add_child(kw)
-	var kund_water = MeshInstance3D.new(); kund_water.mesh = box_mesh_1
-	kund_water.scale = Vector3(6.2, 0.14, 8.4); kund_water.position = Vector3(0.0, 0.22, 0.0)
-	kund_water.material_override = _create_mat(Color(0.22, 0.66, 0.95), 0.08, 0.25, Color(0.18, 0.56, 0.90), 0.72)
+	# Underwater Sandstone Floor & Stepped Ghats visible refracting through Water!
+	var kund_bed = MeshInstance3D.new(); kund_bed.mesh = box_mesh_1
+	kund_bed.scale = Vector3(6.2, 0.08, 8.4); kund_bed.position = Vector3(0.0, 0.04, 0.0)
+	kund_bed.material_override = _create_stone_pbr(Color(0.24, 0.36, 0.42), 0.16, 2.4, 0.75, true)
+	kund.add_child(kund_bed)
+	for st_k in range(3):
+		var u_step = MeshInstance3D.new(); u_step.mesh = box_mesh_1
+		u_step.scale = Vector3(5.8, 0.12, 1.1); u_step.position = Vector3(0.0, 0.12 + float(st_k) * 0.08, -3.4 + float(st_k) * 0.85)
+		u_step.material_override = mat_stone
+		kund.add_child(u_step)
+	var kund_water = MeshInstance3D.new()
+	var kw_quad = QuadMesh.new(); kw_quad.size = Vector2(6.2, 8.4)
+	kund_water.mesh = kw_quad
+	kund_water.position = Vector3(0.0, 0.36, 0.0)
+	kund_water.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+	kund_water.material_override = _make_water_refraction_mat(Color(0.14, 0.54, 0.88))
 	kund.add_child(kund_water)
 	var kund_light = OmniLight3D.new()
 	kund_light.light_color = Color(0.24, 0.70, 1.0)
@@ -737,7 +1003,27 @@ func _build_bhangarh_fort_world() -> void:
 	kund_light.position = Vector3(0.0, 1.35, 0.0)
 	kund.add_child(kund_light)
 
-	# 4. WARM AMBER PATH TORCHERES ALONG AVENUE (Warm vs Indigo Contrast!)
+	# Volumetric Steam Clouds rising off Kund Water & drifting across Courtyard Stones!
+	var mat_steam_blue = _make_volumetric_steam_mat(Color(0.28, 0.52, 0.88), 0.36)
+	var mat_steam_mist = _make_volumetric_steam_mat(Color(0.22, 0.32, 0.58), 0.28)
+	for st_i in range(4):
+		var sm_p = MeshInstance3D.new()
+		var sm_q = QuadMesh.new(); sm_q.size = Vector2(6.5, 4.2)
+		sm_p.mesh = sm_q
+		sm_p.position = Vector3(10.0 + sin(float(st_i)) * 1.4, 1.15 + float(st_i) * 0.25, 1.5 + float(st_i) * 2.0)
+		sm_p.rotation_degrees = Vector3(0.0, float(st_i) * 28.0, 0.0)
+		sm_p.material_override = mat_steam_blue
+		w_root.add_child(sm_p)
+	for mp_i in range(18):
+		var g_steam = MeshInstance3D.new()
+		var gs_q = QuadMesh.new(); gs_q.size = Vector2(12.0, 4.6)
+		g_steam.mesh = gs_q
+		g_steam.position = Vector3(sin(float(mp_i) * 1.7) * 8.5, 1.35, 16.0 - float(mp_i) * 10.5)
+		g_steam.rotation_degrees = Vector3(0.0, float(mp_i) * 35.0, 0.0)
+		g_steam.material_override = mat_steam_mist
+		w_root.add_child(g_steam)
+
+	# 4. WARM AMBER PRACTICAL PATH TORCHERES ALONG AVENUE (Warm vs Indigo Contrast!)
 	for t_z in [18.0, 2.0, -24.0, -64.0, -104.0, -136.0, -156.0]:
 		for sx in [-1.0, 1.0]:
 			var tor = Node3D.new()
@@ -755,13 +1041,15 @@ func _build_bhangarh_fort_world() -> void:
 			if int(t_z) % 4 == 0 or t_z <= -136.0:
 				_add_warm_fire_light(tor, Vector3(0.0, 2.75, 0.0), Color(1.0, 0.58, 0.20), 1.65, 9.5, absf(t_z) * 0.1 + sx)
 
-	# Damp moonlit puddles along the bazaar avenue
-	for p_pos in [Vector3(0.9, 0.022, 4.2), Vector3(-1.4, 0.022, -56.0), Vector3(1.2, 0.022, -118.0)]:
+	# Damp moonlit puddles along the bazaar avenue with Screen-Space Water Refraction!
+	var mat_puddle_ref = _make_water_refraction_mat(Color(0.08, 0.16, 0.28))
+	for p_pos in [Vector3(0.9, 0.09, 4.2), Vector3(-1.4, 0.09, -56.0), Vector3(1.2, 0.09, -118.0)]:
 		var puddle = MeshInstance3D.new()
-		puddle.mesh = cyl_mesh_1
-		puddle.scale = Vector3(3.8, 0.015, 4.8)
+		var pq_m = QuadMesh.new(); pq_m.size = Vector2(3.6, 4.4)
+		puddle.mesh = pq_m
 		puddle.position = p_pos
-		puddle.material_override = mat_puddle
+		puddle.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		puddle.material_override = mat_puddle_ref
 		w_root.add_child(puddle)
 
 	# 5x Bigger Boundary Colliders (X = +/-55.5, Z = -175..+52)
@@ -1318,10 +1606,10 @@ func _build_bhangarh_fort_world() -> void:
 	gate_root.add_child(blue_portal_light)
 
 	var blue_glow_haze = MeshInstance3D.new()
-	var bgh_q = QuadMesh.new(); bgh_q.size = Vector2(9.2, 6.8)
+	var bgh_q = QuadMesh.new(); bgh_q.size = Vector2(10.8, 7.6)
 	blue_glow_haze.mesh = bgh_q
-	blue_glow_haze.position = Vector3(0.0, 3.4, -3.4)
-	blue_glow_haze.material_override = _create_mat(Color(0.28, 0.62, 1.0), 0.95, 0.0, Color(0.24, 0.56, 1.0), 1.5, 0.28)
+	blue_glow_haze.position = Vector3(0.0, 3.6, -3.4)
+	blue_glow_haze.material_override = _make_volumetric_steam_mat(Color(0.28, 0.64, 1.0), 0.50)
 	gate_root.add_child(blue_glow_haze)
 
 	# Swinging Heavy Timber Studded Gate Doors
@@ -1407,7 +1695,7 @@ func _build_bhangarh_fort_world() -> void:
 		var mq = QuadMesh.new(); mq.size = Vector2(36.0, 10.0)
 		mist.mesh = mq
 		mist.position = Vector3(-72.0 + float(mi) * 20.0, 4.2 + sin(float(mi)) * 1.4, -184.0 - float(mi % 3) * 14.0)
-		mist.material_override = mat_mist
+		mist.material_override = mat_steam_mist
 		w_root.add_child(mist)
 		mist_planes.append(mist)
 
@@ -1724,6 +2012,7 @@ func _build_player_rig() -> void:
 	cam.current = false
 	cam.fov = 72.0
 	cam_pivot.add_child(cam)
+	_attach_dof_lens(cam)
 
 	# Visible 3D Handheld Torch + Flashlight Beam (Off until pulled from bag!)
 	p_torch_mesh = CSGCylinder3D.new()
@@ -1751,11 +2040,20 @@ func _build_player_rig() -> void:
 	player_body.add_child(hero_vis_root)
 	var hero_warm = OmniLight3D.new()
 	hero_warm.light_color = Color(1.0, 0.62, 0.25)
-	hero_warm.light_energy = 1.35
-	hero_warm.omni_range = 6.8
+	hero_warm.light_energy = 1.45
+	hero_warm.omni_range = 7.2
 	hero_warm.shadow_enabled = false
 	hero_warm.position = Vector3(0.32, 1.25, -0.48)
 	hero_vis_root.add_child(hero_warm)
+	var h_spr = MeshInstance3D.new()
+	var h_qm = QuadMesh.new(); h_qm.size = Vector2(0.75, 0.75)
+	h_spr.mesh = h_qm; h_spr.position = Vector3(0.28, 1.18, -0.46)
+	var h_hm = StandardMaterial3D.new()
+	h_hm.albedo_texture = _get_halo_tex(); h_hm.albedo_color = Color(1.0, 0.70, 0.30, 0.55)
+	h_hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; h_hm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	h_hm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD; h_hm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	h_spr.material_override = h_hm
+	hero_vis_root.add_child(h_spr)
 	for cid in ["player", "sahil", "aashu", "daksh", "shivam"]:
 		var hm = _build_person_model(cid)
 		hm.rotation.y = PI
@@ -1775,6 +2073,7 @@ func _build_player_rig() -> void:
 	cut_cam.fov = 64.0
 	cut_cam.position = Vector3(-3.4, 2.3, 24.5)
 	add_child(cut_cam)
+	_attach_dof_lens(cut_cam)
 
 func _build_friends_in_courtyard() -> void:
 	# Build visible Protagonist cutscene body + 4 Companions (hidden until exiting SUV!)
