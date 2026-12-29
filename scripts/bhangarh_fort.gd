@@ -33,6 +33,14 @@ var cut_cam: Camera3D
 var p_torch_mesh: Node3D
 var flashlight: SpotLight3D
 var flashlight_on: bool = false
+var third_person_view: bool = true
+var hero_vis_root: Node3D
+var hero_vis_models: Dictionary = {}
+var view_toggle_btn: Button
+var intro_title_overlay: Control
+var bhangarh_overhead_active: bool = false
+var fireflies: Array[Dictionary] = []
+var mist_planes: Array[Node3D] = []
 var player_yaw: float = 0.0
 var cam_pitch: float = 0.04
 var is_dragging_look: bool = false
@@ -326,44 +334,66 @@ func _ready() -> void:
 	_start_arrival_cutscene()
 
 # ==============================================================
-# 1. PITCH-BLACK HAUNTED ARAVALLI ATMOSPHERE & AUDIO (NO FORT LIGHTS!)
+# 1. CINEMATIC TWILIGHT INDIGO MOONLIT ARAVALLI ATMOSPHERE & AUDIO
 # ==============================================================
 func _setup_moonlit_atmosphere() -> void:
 	var world_env = WorldEnvironment.new()
 	var env = Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.012, 0.015, 0.028)
+	var sky_mat = ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.015, 0.032, 0.115)
+	sky_mat.sky_horizon_color = Color(0.115, 0.215, 0.455)
+	sky_mat.sky_curve = 0.22
+	sky_mat.ground_bottom_color = Color(0.018, 0.028, 0.068)
+	sky_mat.ground_horizon_color = Color(0.085, 0.155, 0.340)
+	sky_mat.ground_curve = 0.15
+	sky_mat.sun_angle_max = 0.0
+	var sky = Sky.new()
+	sky.sky_material = sky_mat
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.055, 0.070, 0.115)
-	env.ambient_light_energy = 0.14
+	env.ambient_light_color = Color(0.18, 0.26, 0.48)
+	env.ambient_light_energy = 0.36
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.022, 0.028, 0.045)
-	env.fog_density = 0.020
+	env.fog_light_color = Color(0.12, 0.19, 0.40)
+	env.fog_density = 0.011
+	env.fog_sky_affect = 0.48
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
-	env.glow_intensity = 0.45
-	env.glow_bloom = 0.10
+	env.glow_intensity = 0.72
+	env.glow_bloom = 0.18
 	world_env.environment = env
 	add_child(world_env)
 
 	var moon_dir = DirectionalLight3D.new()
-	moon_dir.light_color = Color(0.55, 0.68, 0.92)
-	moon_dir.light_energy = 0.16
+	moon_dir.light_color = Color(0.55, 0.74, 1.0)
+	moon_dir.light_energy = 0.56
 	moon_dir.shadow_enabled = false
-	moon_dir.rotation_degrees = Vector3(-34.0, 28.0, 0.0)
+	moon_dir.rotation_degrees = Vector3(-36.0, 24.0, 0.0)
 	add_child(moon_dir)
 
-	# Faint pale distant moon silhouette behind night haze
+	# Glowing Full Moon + Soft Indigo Halo + Starfield
 	var moon = CSGSphere3D.new()
-	moon.radius = 9.0
-	moon.position = Vector3(-58.0, 66.0, -255.0)
-	moon.material = _create_mat(Color(0.74, 0.80, 0.92), 0.3, 0.0, Color(0.65, 0.74, 0.90), 1.4)
+	moon.radius = 9.5
+	moon.position = Vector3(36.0, 62.0, -255.0)
+	moon.material = _create_mat(Color(1.0, 0.96, 0.86), 0.2, 0.0, Color(1.0, 0.95, 0.82), 2.4)
 	add_child(moon)
 
 	var moon_halo = CSGSphere3D.new()
-	moon_halo.radius = 15.0
-	moon_halo.position = Vector3(-58.0, 66.0, -258.0)
-	moon_halo.material = _create_mat(Color(0.32, 0.42, 0.64), 0.6, 0.0, Color(0.24, 0.34, 0.56), 0.35, 0.10)
+	moon_halo.radius = 17.5
+	moon_halo.position = Vector3(36.0, 62.0, -260.0)
+	moon_halo.material = _create_mat(Color(0.36, 0.52, 0.88), 0.6, 0.0, Color(0.30, 0.46, 0.82), 0.55, 0.12)
 	add_child(moon_halo)
+
+	var s_rng = RandomNumberGenerator.new(); s_rng.seed = 4092
+	var star_mesh = SphereMesh.new(); star_mesh.radius = 0.24; star_mesh.height = 0.48
+	var star_mat = _create_mat(Color(0.85, 0.92, 1.0), 0.2, 0.0, Color(0.80, 0.90, 1.0), 1.8)
+	for _si in range(60):
+		var st = MeshInstance3D.new()
+		st.mesh = star_mesh
+		st.position = Vector3(s_rng.randf_range(-190.0, 190.0), s_rng.randf_range(38.0, 115.0), s_rng.randf_range(-275.0, -140.0))
+		st.material_override = star_mat
+		add_child(st)
 
 func _load_audio_safe(path: String) -> AudioStream:
 	if ResourceLoader.exists(path):
@@ -551,21 +581,21 @@ func _build_bhangarh_fort_world() -> void:
 	w_root.name = "BhangarhFortWorld"
 	add_child(w_root)
 
-	var mat_stone = _create_stone_pbr(Color(0.32, 0.27, 0.22), 0.16, 1.8, 0.92, true)
-	var mat_wall = _create_stone_pbr(Color(0.25, 0.21, 0.18), 0.18, 2.0, 0.94, true)
-	var mat_dark_stone = _create_stone_pbr(Color(0.16, 0.14, 0.13), 0.14, 2.0, 0.95, false)
-	var mat_flagstone = _create_stone_pbr(Color(0.20, 0.18, 0.17), 0.14, 2.2, 0.86, true)
-	var mat_dirt = _create_stone_pbr(Color(0.12, 0.10, 0.085), 0.12, 1.6, 0.96, false)
-	var mat_wood = _create_stone_pbr(Color(0.22, 0.14, 0.09), 0.12, 2.2, 0.90, false)
-	var mat_canvas = _create_mat(Color(0.34, 0.25, 0.18), 0.94)
-	var mat_brass = _create_mat(Color(0.84, 0.64, 0.24), 0.32, 0.85)
-	var mat_iron = _create_mat(Color(0.12, 0.12, 0.14), 0.55, 0.78)
-	var mat_flame = _create_mat(Color(0.08, 0.08, 0.09), 0.90) # Unlit cold ash/soot (no fort lights!)
-	var mat_puddle = _create_mat(Color(0.05, 0.06, 0.09), 0.04, 0.88)
-	var mat_mist = _create_mat(Color(0.22, 0.28, 0.38), 0.95, 0.0, Color.BLACK, 0.0, 0.16)
-	var mat_moss = _create_mat(Color(0.05, 0.09, 0.05), 0.95)
-	var mat_forest_fol1 = _create_mat(Color(0.022, 0.055, 0.028), 0.95)
-	var mat_forest_fol2 = _create_mat(Color(0.015, 0.040, 0.022), 0.96)
+	var mat_stone = _create_stone_pbr(Color(0.56, 0.47, 0.36), 0.18, 1.8, 0.90, true)
+	var mat_wall = _create_stone_pbr(Color(0.46, 0.38, 0.29), 0.20, 2.0, 0.92, true)
+	var mat_dark_stone = _create_stone_pbr(Color(0.28, 0.24, 0.21), 0.16, 2.0, 0.94, false)
+	var mat_flagstone = _create_stone_pbr(Color(0.58, 0.49, 0.38), 0.16, 2.2, 0.86, true)
+	var mat_dirt = _create_stone_pbr(Color(0.26, 0.22, 0.19), 0.14, 1.6, 0.96, false)
+	var mat_wood = _create_stone_pbr(Color(0.24, 0.15, 0.10), 0.14, 2.2, 0.90, false)
+	var mat_canvas = _create_mat(Color(0.38, 0.28, 0.20), 0.94)
+	var mat_brass = _create_mat(Color(0.88, 0.68, 0.26), 0.30, 0.85)
+	var mat_iron = _create_mat(Color(0.14, 0.14, 0.16), 0.55, 0.78)
+	var mat_flame = _create_mat(Color(1.0, 0.62, 0.18), 0.25, 0.0, Color(1.0, 0.54, 0.14), 3.4)
+	var mat_puddle = _create_mat(Color(0.16, 0.42, 0.68), 0.06, 0.75, Color(0.12, 0.34, 0.58), 0.35)
+	var mat_mist = _create_mat(Color(0.26, 0.44, 0.82), 0.95, 0.0, Color(0.16, 0.32, 0.68), 0.45, 0.16)
+	var mat_moss = _create_mat(Color(0.12, 0.16, 0.09), 0.95)
+	var mat_forest_fol1 = _create_mat(Color(0.04, 0.08, 0.05), 0.94)
+	var mat_forest_fol2 = _create_mat(Color(0.03, 0.06, 0.04), 0.95)
 
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 1998
@@ -578,34 +608,152 @@ func _build_bhangarh_fort_world() -> void:
 	w_root.add_child(ground)
 	_add_collider_box(w_root, Vector3(290.0, 1.0, 380.0), Vector3(0.0, -0.5, -80.0))
 
-	# Shared MeshInstance3D flagstone & rubble/tree builders for blazing 60 FPS mobile speed!
+	# Shared MeshInstance3D builders (low-poly faceted spheres for stylized banyan canopies!)
 	var box_mesh_1 = BoxMesh.new(); box_mesh_1.size = Vector3(1.0, 1.0, 1.0)
 	var cyl_mesh_1 = CylinderMesh.new(); cyl_mesh_1.top_radius = 0.5; cyl_mesh_1.bottom_radius = 0.5; cyl_mesh_1.height = 1.0
-	var sph_mesh_1 = SphereMesh.new(); sph_mesh_1.radius = 1.0; sph_mesh_1.height = 2.0
+	var sph_mesh_1 = SphereMesh.new(); sph_mesh_1.radius = 1.0; sph_mesh_1.height = 2.0; sph_mesh_1.radial_segments = 8; sph_mesh_1.rings = 4
 
-	# Uneven flagstone slabs down the 190m main bazaar avenue (Z = +27 down to -162)
-	for zi in range(74):
+	# 1. STAGGERED 3D CHUNKY SANDSTONE FLAGSTONES (MultiMesh: 1 Draw Call!)
+	var mm_stone_xforms: Array[Transform3D] = []
+	var mm_stone_cols: Array[Color] = []
+	for zi in range(88):
+		var z_c = 27.5 - float(zi) * 2.25
+		var row_off = 0.85 if (zi % 2 == 0) else 0.0
+		var num_cols = 4 if (zi % 2 == 0) else 5
+		for xi in range(num_cols):
+			var x_c = (float(xi) - float(num_cols - 1) * 0.5) * 2.05 + rng.randf_range(-0.08, 0.08) + row_off * 0.15
+			var sc = Vector3(rng.randf_range(1.68, 1.92), rng.randf_range(0.14, 0.22), rng.randf_range(1.92, 2.15))
+			var bs = Basis().rotated(Vector3.UP, deg_to_rad(rng.randf_range(-2.2, 2.2))).scaled(sc)
+			mm_stone_xforms.append(Transform3D(bs, Vector3(x_c, sc.y * 0.35 + rng.randf_range(-0.02, 0.02), z_c)))
+			var v = rng.randf_range(-0.08, 0.07)
+			mm_stone_cols.append(Color(0.58 + v, 0.49 + v, 0.38 + v))
+
+	# Inner Courtyard Flagstone Spine (beyond Gate Z = -168 .. -204)
+	for zi in range(16):
+		var z_c = -168.5 - float(zi) * 2.25
 		for xi in range(-2, 3):
-			var slab = MeshInstance3D.new()
-			slab.mesh = box_mesh_1
-			slab.scale = Vector3(rng.randf_range(1.45, 1.85), 0.08, rng.randf_range(2.15, 2.75))
-			slab.position = Vector3(float(xi) * 1.75 + rng.randf_range(-0.1, 0.1), rng.randf_range(0.005, 0.028), 27.0 - float(zi) * 2.55)
-			slab.rotation_degrees = Vector3(rng.randf_range(-1.2, 1.2), rng.randf_range(-3.0, 3.0), rng.randf_range(-1.2, 1.2))
-			slab.material_override = mat_flagstone
-			w_root.add_child(slab)
+			var sc = Vector3(rng.randf_range(1.70, 1.95), 0.18, rng.randf_range(1.92, 2.12))
+			var bs = Basis().rotated(Vector3.UP, deg_to_rad(rng.randf_range(-2.0, 2.0))).scaled(sc)
+			mm_stone_xforms.append(Transform3D(bs, Vector3(float(xi) * 2.0, 0.06, z_c)))
+			var v = rng.randf_range(-0.07, 0.06)
+			mm_stone_cols.append(Color(0.56 + v, 0.47 + v, 0.37 + v))
 
 	# 3 East-West Ruined Stone Cross-Lanes connecting West & East Quarters!
 	for lane_z in [-36.0, -92.0, -140.0]:
 		for xi in range(-24, 25):
-			if absf(float(xi) * 2.1) < 4.5: continue
+			if absf(float(xi) * 2.1) < 5.2: continue
 			for zi_off in [-2.0, 0.0, 2.0]:
-				var cs = MeshInstance3D.new()
-				cs.mesh = box_mesh_1
-				cs.scale = Vector3(rng.randf_range(1.75, 2.15), 0.08, rng.randf_range(1.65, 2.05))
-				cs.position = Vector3(float(xi) * 2.1, rng.randf_range(0.004, 0.024), lane_z + zi_off)
-				cs.rotation_degrees = Vector3(0.0, rng.randf_range(-4.0, 4.0), 0.0)
-				cs.material_override = mat_flagstone
-				w_root.add_child(cs)
+				var sc = Vector3(rng.randf_range(1.80, 2.02), 0.16, rng.randf_range(1.75, 1.95))
+				var bs = Basis().rotated(Vector3.UP, deg_to_rad(rng.randf_range(-3.0, 3.0))).scaled(sc)
+				mm_stone_xforms.append(Transform3D(bs, Vector3(float(xi) * 2.1, 0.05, lane_z + zi_off)))
+				var v = rng.randf_range(-0.07, 0.06)
+				mm_stone_cols.append(Color(0.54 + v, 0.45 + v, 0.35 + v))
+
+	# Jagged Stacked-Block Ruined Low Walls lining Bazaar Road & Courtyard!
+	for sx in [-1.0, 1.0]:
+		for wi in range(52):
+			var bz = 24.0 - float(wi) * 3.55
+			if absf(bz + 36.0) < 4.8 or absf(bz + 92.0) < 4.8 or absf(bz + 140.0) < 4.8:
+				continue
+			if sx > 0.0 and bz > -3.0 and bz < 12.0: continue # Open for glowing Stepwell Kund!
+			if sx < 0.0 and bz > -8.0 and bz < 5.0: continue  # Open for Left Temple steps!
+			var courses = rng.randi_range(1, 5)
+			for ci in range(courses):
+				var bx = sx * (5.9 + rng.randf_range(-0.18, 0.18))
+				var sc = Vector3(rng.randf_range(0.85, 1.15), 0.52, rng.randf_range(1.65, 2.55))
+				var bs = Basis().rotated(Vector3.UP, deg_to_rad(rng.randf_range(-4.0, 4.0))).scaled(sc)
+				mm_stone_xforms.append(Transform3D(bs, Vector3(bx, 0.26 + float(ci) * 0.50, bz)))
+				var v = rng.randf_range(-0.09, 0.07)
+				mm_stone_cols.append(Color(0.50 + v, 0.42 + v, 0.33 + v))
+
+	var mm_stone_res = MultiMesh.new()
+	mm_stone_res.transform_format = MultiMesh.TRANSFORM_3D
+	mm_stone_res.use_colors = true
+	mm_stone_res.mesh = box_mesh_1
+	mm_stone_res.instance_count = mm_stone_xforms.size()
+	for i in range(mm_stone_xforms.size()):
+		mm_stone_res.set_instance_transform(i, mm_stone_xforms[i])
+		mm_stone_res.set_instance_color(i, mm_stone_cols[i])
+	var mm_stone_inst = MultiMeshInstance3D.new()
+	mm_stone_inst.multimesh = mm_stone_res
+	var mat_mm_stone = StandardMaterial3D.new()
+	mat_mm_stone.vertex_color_use_as_albedo = true
+	mat_mm_stone.roughness = 0.88
+	mm_stone_inst.material_override = mat_mm_stone
+	w_root.add_child(mm_stone_inst)
+
+	# 2. DESERT GRASS TUFTS SPROUTING BETWEEN STONE SEAMS & COURTYARD (MultiMesh!)
+	var grass_mesh = BoxMesh.new(); grass_mesh.size = Vector3(0.055, 0.46, 0.055)
+	var mm_grass_res = MultiMesh.new()
+	mm_grass_res.transform_format = MultiMesh.TRANSFORM_3D
+	mm_grass_res.use_colors = true
+	mm_grass_res.mesh = grass_mesh
+	var mm_grass_xforms: Array[Transform3D] = []
+	var mm_grass_cols: Array[Color] = []
+	for gi in range(1100):
+		var gx = rng.randf_range(-46.0, 46.0)
+		var gz = rng.randf_range(-198.0, 26.0)
+		if absf(gx) < 4.6 and rng.randf() < 0.72:
+			gx = (1.0 if gx >= 0.0 else -1.0) * rng.randf_range(4.4, 7.6)
+		var g_h = rng.randf_range(0.65, 1.35)
+		var bs = Basis().rotated(Vector3.UP, rng.randf_range(0.0, TAU)).rotated(Vector3.RIGHT, rng.randf_range(-0.28, 0.28)).scaled(Vector3(1.0, g_h, 1.0))
+		mm_grass_xforms.append(Transform3D(bs, Vector3(gx, 0.18 * g_h, gz)))
+		var gv = rng.randf_range(-0.05, 0.05)
+		mm_grass_cols.append(Color(0.26 + gv, 0.23 + gv, 0.15 + gv))
+	mm_grass_res.instance_count = mm_grass_xforms.size()
+	for i in range(mm_grass_xforms.size()):
+		mm_grass_res.set_instance_transform(i, mm_grass_xforms[i])
+		mm_grass_res.set_instance_color(i, mm_grass_cols[i])
+	var mm_grass_inst = MultiMeshInstance3D.new()
+	mm_grass_inst.multimesh = mm_grass_res
+	var mat_grass = StandardMaterial3D.new()
+	mat_grass.vertex_color_use_as_albedo = true
+	mat_grass.roughness = 0.94
+	mm_grass_inst.material_override = mat_grass
+	w_root.add_child(mm_grass_inst)
+
+	# 3. RIGHT COURTYARD GLOWING STEPWELL WATER POOL (KUND — Like Reference Video!)
+	var kund = Node3D.new()
+	kund.position = Vector3(10.0, 0.0, 4.5)
+	w_root.add_child(kund)
+	_add_collider_box(kund, Vector3(7.4, 1.2, 9.6), Vector3(0.0, 0.6, 0.0))
+	for kx in [-3.4, 3.4]:
+		var kw = MeshInstance3D.new(); kw.mesh = box_mesh_1
+		kw.scale = Vector3(0.75, 0.65, 9.8); kw.position = Vector3(kx, 0.32, 0.0); kw.material_override = mat_stone
+		kund.add_child(kw)
+	for kz in [-4.5, 4.5]:
+		var kw = MeshInstance3D.new(); kw.mesh = box_mesh_1
+		kw.scale = Vector3(7.5, 0.65, 0.75); kw.position = Vector3(0.0, 0.32, kz); kw.material_override = mat_stone
+		kund.add_child(kw)
+	var kund_water = MeshInstance3D.new(); kund_water.mesh = box_mesh_1
+	kund_water.scale = Vector3(6.2, 0.14, 8.4); kund_water.position = Vector3(0.0, 0.22, 0.0)
+	kund_water.material_override = _create_mat(Color(0.22, 0.66, 0.95), 0.08, 0.25, Color(0.18, 0.56, 0.90), 0.72)
+	kund.add_child(kund_water)
+	var kund_light = OmniLight3D.new()
+	kund_light.light_color = Color(0.24, 0.70, 1.0)
+	kund_light.light_energy = 1.75
+	kund_light.omni_range = 11.5
+	kund_light.shadow_enabled = false
+	kund_light.position = Vector3(0.0, 1.35, 0.0)
+	kund.add_child(kund_light)
+
+	# 4. WARM AMBER PATH TORCHERES ALONG AVENUE (Warm vs Indigo Contrast!)
+	for t_z in [18.0, 2.0, -24.0, -64.0, -104.0, -136.0, -156.0]:
+		for sx in [-1.0, 1.0]:
+			var tor = Node3D.new()
+			tor.position = Vector3(sx * 5.05, 0.0, t_z)
+			w_root.add_child(tor)
+			var t_post = MeshInstance3D.new(); t_post.mesh = cyl_mesh_1
+			t_post.scale = Vector3(0.20, 2.35, 0.20); t_post.position = Vector3(0.0, 1.18, 0.0); t_post.material_override = mat_iron
+			tor.add_child(t_post)
+			var t_bowl = MeshInstance3D.new(); t_bowl.mesh = cyl_mesh_1
+			t_bowl.scale = Vector3(0.55, 0.26, 0.55); t_bowl.position = Vector3(0.0, 2.32, 0.0); t_bowl.material_override = mat_stone
+			tor.add_child(t_bowl)
+			var t_orb = MeshInstance3D.new(); t_orb.mesh = sph_mesh_1
+			t_orb.scale = Vector3(0.22, 0.30, 0.22); t_orb.position = Vector3(0.0, 2.62, 0.0); t_orb.material_override = mat_flame
+			tor.add_child(t_orb)
+			if int(t_z) % 4 == 0 or t_z <= -136.0:
+				_add_warm_fire_light(tor, Vector3(0.0, 2.75, 0.0), Color(1.0, 0.58, 0.20), 1.65, 9.5, absf(t_z) * 0.1 + sx)
 
 	# Damp moonlit puddles along the bazaar avenue
 	for p_pos in [Vector3(0.9, 0.022, 4.2), Vector3(-1.4, 0.022, -56.0), Vector3(1.2, 0.022, -118.0)]:
@@ -847,19 +995,19 @@ func _build_bhangarh_fort_world() -> void:
 	t_eave.material = mat_stone
 	temple.add_child(t_eave)
 
-	# Stepped Carved Shikhara Spire + Golden Kalash!
-	for sh_i in range(7):
-		var f = float(sh_i) / 7.0
+	# Stepped Carved Shikhara Spire + Golden Kalash (11 Tapered Masonry Tiers!)
+	for sh_i in range(11):
+		var f = float(sh_i) / 11.0
 		var tier = CSGBox3D.new()
-		var tw = lerpf(5.2, 1.4, f)
-		tier.size = Vector3(tw, 0.72, tw)
-		tier.position = Vector3(-0.8, 5.1 + float(sh_i) * 0.68, 0.0)
+		var tw = lerpf(5.4, 1.0, f)
+		tier.size = Vector3(tw, 0.56, tw)
+		tier.position = Vector3(-0.8, 5.0 + float(sh_i) * 0.54, 0.0)
 		tier.material = mat_stone if sh_i % 2 == 0 else mat_wall
 		temple.add_child(tier)
 
 	var kalash = CSGSphere3D.new()
 	kalash.radius = 0.45
-	kalash.position = Vector3(-0.8, 10.1, 0.0)
+	kalash.position = Vector3(-0.8, 11.2, 0.0)
 	kalash.material = mat_brass
 	temple.add_child(kalash)
 
@@ -1090,49 +1238,91 @@ func _build_bhangarh_fort_world() -> void:
 		pot.material_override = mat_clay
 		w_root.add_child(pot)
 
-	# --- MAIN BHANGARH ARCHED FORT GATE (HANUMAN GATE AT Z = -165) ---
+	# --- MAIN BHANGARH CYLINDRICAL TWIN-TOWER GATE + COBALT BLUE PORTAL GLOW (Z = -165) ---
 	var gate_root = Node3D.new()
 	gate_root.position = Vector3(0.0, 0.0, -165.0)
 	w_root.add_child(gate_root)
 
-	# Left & Right Massive Bastion Watchtowers + Curtain Wall tying to outer fortress!
+	# Left & Right Cylindrical Bastion Watchtowers + Domed Chhatris + Battlements!
 	for sx in [-1.0, 1.0]:
 		var curtain = MeshInstance3D.new(); curtain.mesh = box_mesh_1
 		curtain.scale = Vector3(44.0, 8.5, 3.2); curtain.position = Vector3(sx * 33.0, 4.25, 0.0); curtain.material_override = mat_wall
 		gate_root.add_child(curtain)
 		_add_collider_box(gate_root, Vector3(44.0, 9.0, 3.2), Vector3(sx * 33.0, 4.5, 0.0))
 
-		var tow = CSGBox3D.new()
-		tow.size = Vector3(7.4, 12.6, 6.2)
-		tow.position = Vector3(sx * 7.9, 6.3, 0.0)
+		var tow = CSGCylinder3D.new()
+		tow.radius = 3.8; tow.height = 12.6
+		tow.position = Vector3(sx * 7.8, 6.3, 0.0)
 		tow.material = mat_stone
 		gate_root.add_child(tow)
-		_add_collider_box(gate_root, Vector3(7.4, 13.0, 6.2), Vector3(sx * 7.9, 6.5, 0.0))
+		_add_collider_box(gate_root, Vector3(7.6, 13.0, 7.6), Vector3(sx * 7.8, 6.5, 0.0))
 
-		for ci in range(-2, 3):
+		# Stone Cornice Collar Rings around Cylindrical Watchtower
+		for ry in [4.5, 8.8, 12.4]:
+			var ring_b = CSGCylinder3D.new()
+			ring_b.radius = 4.05; ring_b.height = 0.42
+			ring_b.position = Vector3(sx * 7.8, ry, 0.0)
+			ring_b.material = mat_wall
+			gate_root.add_child(ring_b)
+
+		# Curved Crenellated Battlement Merlons around Watchtower Rim
+		for mi in range(10):
+			var ang = float(mi) * (TAU / 10.0)
 			var mer = CSGBox3D.new()
-			mer.size = Vector3(1.0, 1.1, 0.7)
-			mer.position = Vector3(sx * 7.9 + float(ci) * 1.45, 13.1, 2.75)
+			mer.size = Vector3(1.15, 1.25, 0.65)
+			mer.position = Vector3(sx * 7.8 + cos(ang) * 3.45, 13.2, sin(ang) * 3.45)
+			mer.rotation.y = -ang + PI * 0.5
 			mer.material = mat_stone
 			gate_root.add_child(mer)
 
+		# Domed Chhatri Atop Each Gate Bastion Tower!
+		_build_ruined_chhatri(gate_root, box_mesh_1, cyl_mesh_1, sph_mesh_1, mat_stone, Vector3(sx * 7.8, 12.6, 0.0))
+
 		var tor_stand = CSGCylinder3D.new()
-		tor_stand.radius = 0.28; tor_stand.height = 1.6
-		tor_stand.position = Vector3(sx * 4.5, 0.8, 3.4)
+		tor_stand.radius = 0.28; tor_stand.height = 1.8
+		tor_stand.position = Vector3(sx * 4.5, 0.9, 3.4)
 		tor_stand.material = mat_iron
 		gate_root.add_child(tor_stand)
 		var t_flame = CSGSphere3D.new()
-		t_flame.radius = 0.28
-		t_flame.position = Vector3(sx * 4.5, 1.72, 3.4)
+		t_flame.radius = 0.30
+		t_flame.position = Vector3(sx * 4.5, 1.92, 3.4)
 		t_flame.material = mat_flame
 		gate_root.add_child(t_flame)
+		_add_warm_fire_light(gate_root, Vector3(sx * 4.5, 2.1, 3.4), Color(1.0, 0.56, 0.18), 2.2, 12.0, sx + 1.5)
 
-	# Upper Gateway Arch Lintel
+	# Upper Gateway Arch Lintel + Stepped Arch Voussoir Stones + Top Merlons
 	var g_lintel = CSGBox3D.new()
-	g_lintel.size = Vector3(9.4, 4.2, 4.8)
-	g_lintel.position = Vector3(0.0, 8.8, 0.0)
+	g_lintel.size = Vector3(9.6, 3.6, 4.6)
+	g_lintel.position = Vector3(0.0, 8.6, 0.0)
 	g_lintel.material = mat_stone
 	gate_root.add_child(g_lintel)
+	for ci in range(-4, 5):
+		var mer_g = CSGBox3D.new(); mer_g.size = Vector3(0.95, 1.05, 0.65)
+		mer_g.position = Vector3(float(ci) * 1.15, 10.9, 2.0); mer_g.material = mat_wall
+		gate_root.add_child(mer_g)
+	for ai in range(9):
+		var ang_a = lerpf(-PI * 0.44, PI * 0.44, float(ai) / 8.0)
+		var arch_blk = CSGBox3D.new(); arch_blk.size = Vector3(1.1, 0.85, 4.8)
+		arch_blk.position = Vector3(sin(ang_a) * 4.1, 5.4 + cos(ang_a) * 1.85, 0.0)
+		arch_blk.rotation.z = -ang_a
+		arch_blk.material = mat_wall
+		gate_root.add_child(arch_blk)
+
+	# Eerie Cobalt-Blue Portal Glow & Atmospheric Haze Pouring from Behind Gate Arch!
+	var blue_portal_light = OmniLight3D.new()
+	blue_portal_light.light_color = Color(0.24, 0.58, 1.0)
+	blue_portal_light.light_energy = 4.8
+	blue_portal_light.omni_range = 25.0
+	blue_portal_light.shadow_enabled = false
+	blue_portal_light.position = Vector3(0.0, 4.0, -4.5)
+	gate_root.add_child(blue_portal_light)
+
+	var blue_glow_haze = MeshInstance3D.new()
+	var bgh_q = QuadMesh.new(); bgh_q.size = Vector2(9.2, 6.8)
+	blue_glow_haze.mesh = bgh_q
+	blue_glow_haze.position = Vector3(0.0, 3.4, -3.4)
+	blue_glow_haze.material_override = _create_mat(Color(0.28, 0.62, 1.0), 0.95, 0.0, Color(0.24, 0.56, 1.0), 1.5, 0.28)
+	gate_root.add_child(blue_glow_haze)
 
 	# Swinging Heavy Timber Studded Gate Doors
 	gate_l_pivot = Node3D.new()
@@ -1205,67 +1395,85 @@ func _build_bhangarh_fort_world() -> void:
 		w_root.add_child(step)
 	_add_collider_box(w_root, Vector3(13.0, 8.0, 2.0), Vector3(0.0, 4.0, -182.0))
 
-	# --- TOWERING UNLIT HILLTOP BHANGARH ROYAL PALACE (Z = -232) ---
+	# --- GRAND ARCHED RAJASTHANI HILLTOP ROYAL PALACE (Z = -214, Visible Beyond Gate!) ---
 	var hill_bg = CSGBox3D.new()
 	hill_bg.size = Vector3(230.0, 34.0, 64.0)
-	hill_bg.position = Vector3(0.0, 12.0, -232.0)
+	hill_bg.position = Vector3(0.0, 10.0, -234.0)
 	hill_bg.material = mat_dark_stone
 	w_root.add_child(hill_bg)
 
-	for mi in range(6):
+	for mi in range(8):
 		var mist = MeshInstance3D.new()
-		var mq = QuadMesh.new(); mq.size = Vector2(46.0, 14.0)
+		var mq = QuadMesh.new(); mq.size = Vector2(36.0, 10.0)
 		mist.mesh = mq
-		mist.position = Vector3(-65.0 + float(mi) * 26.0, 15.0 + sin(float(mi)) * 2.5, -196.0 - float(mi % 2) * 10.0)
+		mist.position = Vector3(-72.0 + float(mi) * 20.0, 4.2 + sin(float(mi)) * 1.4, -184.0 - float(mi % 3) * 14.0)
 		mist.material_override = mat_mist
 		w_root.add_child(mist)
+		mist_planes.append(mist)
 
 	var palace = Node3D.new()
-	palace.position = Vector3(0.0, 28.0, -232.0)
+	palace.position = Vector3(0.0, 9.2, -214.0)
 	w_root.add_child(palace)
 
 	var p_wall = CSGBox3D.new()
-	p_wall.size = Vector3(128.0, 13.0, 10.0)
-	p_wall.position = Vector3(0.0, 5.0, 0.0)
-	p_wall.material = mat_stone
+	p_wall.size = Vector3(112.0, 12.0, 8.0)
+	p_wall.position = Vector3(0.0, 5.5, -3.0)
+	p_wall.material = mat_wall
 	palace.add_child(p_wall)
 
+	# 2-Story Recessed Pointed Rajasthani Arch Bays + Warm Amber Courtyard Torches!
+	var mat_arch_glow = _create_mat(Color(0.24, 0.14, 0.08), 0.90, 0.0, Color(0.85, 0.45, 0.16), 0.55)
+	for ax in range(-44, 46, 8):
+		var col_p = MeshInstance3D.new(); col_p.mesh = box_mesh_1
+		col_p.scale = Vector3(1.5, 11.5, 1.8); col_p.position = Vector3(float(ax), 5.8, 1.6); col_p.material_override = mat_stone
+		palace.add_child(col_p)
+		if ax < 40:
+			var bay_glow = MeshInstance3D.new(); bay_glow.mesh = box_mesh_1
+			bay_glow.scale = Vector3(5.8, 4.4, 0.4); bay_glow.position = Vector3(float(ax) + 4.0, 2.8, 1.0); bay_glow.material_override = mat_arch_glow
+			palace.add_child(bay_glow)
+			var arch_lint = MeshInstance3D.new(); arch_lint.mesh = box_mesh_1
+			arch_lint.scale = Vector3(7.6, 1.5, 1.6); arch_lint.position = Vector3(float(ax) + 4.0, 6.0, 1.6); arch_lint.material_override = mat_stone
+			palace.add_child(arch_lint)
+			var arch_up = MeshInstance3D.new(); arch_up.mesh = box_mesh_1
+			arch_up.scale = Vector3(7.6, 1.5, 1.4); arch_up.position = Vector3(float(ax) + 4.0, 11.2, 1.6); arch_up.material_override = mat_stone
+			palace.add_child(arch_up)
+
+	# Upper Royal Pavilion + 3 Prominent Domed Rooftop Chhatris silhouetted against Moon!
 	var p_upper = CSGBox3D.new()
-	p_upper.size = Vector3(76.0, 10.5, 9.0)
-	p_upper.position = Vector3(4.0, 14.0, -2.5)
+	p_upper.size = Vector3(64.0, 7.5, 7.0)
+	p_upper.position = Vector3(0.0, 15.2, -2.5)
 	p_upper.material = mat_stone
 	palace.add_child(p_upper)
 
-	var p_crown = CSGBox3D.new()
-	p_crown.size = Vector3(38.0, 7.5, 7.5)
-	p_crown.position = Vector3(6.0, 21.0, -4.0)
-	p_crown.material = mat_stone
-	palace.add_child(p_crown)
+	for tx in [-32.0, -14.0, 0.0, 14.0, 32.0]:
+		_build_ruined_chhatri(palace, box_mesh_1, cyl_mesh_1, sph_mesh_1, mat_stone, Vector3(tx, 18.9 if absf(tx) < 20.0 else 12.0, 0.2))
+	for fx in [-24.0, 0.0, 24.0]:
+		_add_warm_fire_light(palace, Vector3(fx, 3.2, 4.2), Color(1.0, 0.56, 0.20), 2.4, 16.0, fx * 0.1)
 
-	for tx in [-58.0, -38.0, -18.0, 0.0, 18.0, 38.0, 58.0]:
-		var pt = CSGCylinder3D.new()
-		pt.radius = 3.2; pt.height = 17.0
-		pt.position = Vector3(tx, 7.5, 3.0)
-		pt.material = mat_stone
-		palace.add_child(pt)
-		var dome = CSGSphere3D.new()
-		dome.radius = 2.8
-		dome.position = Vector3(tx, 16.8, 3.0)
-		dome.material = mat_stone
-		palace.add_child(dome)
+	# Haunted Banyan Trees with Dangling Aerial Roots + Gnarled Dead Trees!
+	for bp in [Vector3(-11.0, 0.0, 21.0), Vector3(11.5, 0.0, 21.5), Vector3(-16.5, 0.0, -28.0), Vector3(16.5, 0.0, -34.0), Vector3(-16.5, 0.0, -124.0), Vector3(16.5, 0.0, -126.0), Vector3(-15.5, 0.0, -184.0), Vector3(15.5, 0.0, -184.0)]:
+		var ban = Node3D.new(); ban.position = bp; w_root.add_child(ban)
+		var b_tr = MeshInstance3D.new(); b_tr.mesh = cyl_mesh_1
+		b_tr.scale = Vector3(1.15, 8.2, 1.15); b_tr.position = Vector3(0.0, 4.0, 0.0); b_tr.material_override = mat_wood
+		ban.add_child(b_tr)
+		for ci in range(4):
+			var c_ang = float(ci) * (TAU / 4.0) + bp.z * 0.1
+			var cr_p = MeshInstance3D.new(); cr_p.mesh = sph_mesh_1
+			cr_p.scale = Vector3(rng.randf_range(2.6, 3.4), rng.randf_range(1.8, 2.5), rng.randf_range(2.6, 3.4))
+			cr_p.position = Vector3(cos(c_ang) * 1.4, 7.8 + (ci % 2) * 0.8, sin(c_ang) * 1.4)
+			cr_p.material_override = mat_forest_fol1 if ci % 2 == 0 else mat_forest_fol2
+			ban.add_child(cr_p)
+		# Dangling Aerial Banyan Roots!
+		for vi in range(6):
+			var v_ang = float(vi) * (TAU / 6.0)
+			var vine = MeshInstance3D.new(); vine.mesh = cyl_mesh_1
+			var vh = rng.randf_range(3.2, 5.4)
+			vine.scale = Vector3(0.07, vh, 0.07)
+			vine.position = Vector3(cos(v_ang) * 2.2, 7.2 - vh * 0.5, sin(v_ang) * 2.2)
+			vine.material_override = mat_wood
+			ban.add_child(vine)
 
-	var mat_win_dark = _create_mat(Color(0.012, 0.012, 0.018), 0.95)
-	for wx in range(-54, 56, 7):
-		var win1 = MeshInstance3D.new(); win1.mesh = box_mesh_1
-		win1.scale = Vector3(1.8, 2.8, 0.4); win1.position = Vector3(float(wx), 6.2, 5.1); win1.material_override = mat_win_dark
-		palace.add_child(win1)
-	for wx in range(-28, 36, 7):
-		var win2 = MeshInstance3D.new(); win2.mesh = box_mesh_1
-		win2.scale = Vector3(1.6, 2.4, 0.4); win2.position = Vector3(float(wx) + 4.0, 14.5, 2.2); win2.material_override = mat_win_dark
-		palace.add_child(win2)
-
-	# Dead gnarled trees growing inside ruined courtyards!
-	for tp in [Vector3(-15.5, 0.0, 10.0), Vector3(-26.0, 0.0, -30.0), Vector3(24.0, 0.0, -32.0), Vector3(-28.0, 0.0, -88.0), Vector3(26.0, 0.0, -96.0)]:
+	for tp in [Vector3(-14.5, 0.0, 9.0), Vector3(-26.0, 0.0, -30.0), Vector3(24.0, 0.0, -32.0), Vector3(-28.0, 0.0, -88.0), Vector3(26.0, 0.0, -96.0)]:
 		var dt = MeshInstance3D.new(); dt.mesh = cyl_mesh_1
 		dt.scale = Vector3(0.68, 9.5, 0.68); dt.position = Vector3(tp.x, 4.7, tp.z); dt.material_override = mat_wood
 		w_root.add_child(dt)
@@ -1274,6 +1482,18 @@ func _build_bhangarh_fort_world() -> void:
 			br.scale = Vector3(0.24, 4.2, 0.24); br.position = Vector3(tp.x + bi * 1.1, 8.6, tp.z)
 			br.rotation_degrees = Vector3(0.0, 0.0, -bi * 38.0); br.material_override = mat_wood
 			w_root.add_child(br)
+
+	# 48 Floating Glowing Fireflies & Spirit Motes across Courtyard!
+	var ff_mesh = SphereMesh.new(); ff_mesh.radius = 0.08; ff_mesh.height = 0.16
+	var ff_mat_gold = _create_mat(Color(1.0, 0.88, 0.45), 0.1, 0.0, Color(1.0, 0.82, 0.35), 3.6)
+	var ff_mat_cyan = _create_mat(Color(0.45, 0.85, 1.0), 0.1, 0.0, Color(0.35, 0.78, 1.0), 3.2)
+	for fi in range(48):
+		var ff = MeshInstance3D.new(); ff.mesh = ff_mesh
+		var bp_f = Vector3(rng.randf_range(-24.0, 24.0), rng.randf_range(0.7, 3.8), rng.randf_range(-196.0, 24.0))
+		ff.position = bp_f
+		ff.material_override = ff_mat_gold if fi % 2 == 0 else ff_mat_cyan
+		w_root.add_child(ff)
+		fireflies.append({"node": ff, "base": bp_f, "ph": rng.randf_range(0.0, TAU), "spd": rng.randf_range(0.7, 1.5)})
 
 	# --- INTERACTIVE PICKUPS & SECRETS ACROSS THE 5X MAP ---
 	# 1. Ancient Brass Fort Key hidden inside East Sunken Baori Stepwell (34.0, -55.0)!
@@ -1524,6 +1744,30 @@ func _build_player_rig() -> void:
 	flashlight.visible = false
 	flashlight.position = Vector3(0.24, -0.20, -0.44)
 	cam_pivot.add_child(flashlight)
+
+	# 3rd-Person Over-the-Shoulder Hero Body + Warm Handheld Lantern Pool!
+	hero_vis_root = Node3D.new()
+	hero_vis_root.visible = false
+	player_body.add_child(hero_vis_root)
+	var hero_warm = OmniLight3D.new()
+	hero_warm.light_color = Color(1.0, 0.62, 0.25)
+	hero_warm.light_energy = 1.35
+	hero_warm.omni_range = 6.8
+	hero_warm.shadow_enabled = false
+	hero_warm.position = Vector3(0.32, 1.25, -0.48)
+	hero_vis_root.add_child(hero_warm)
+	for cid in ["player", "sahil", "aashu", "daksh", "shivam"]:
+		var hm = _build_person_model(cid)
+		hm.rotation.y = PI
+		hm.visible = (cid == "player")
+		var har: Node3D = hm.get_node_or_null("ArmR_Pivot")
+		if har: har.rotation.x = -1.35
+		var htp: Node3D = hm.get_node_or_null("TorchPivot")
+		if htp: htp.visible = true
+		var hsp: SpotLight3D = hm.get_node_or_null("TorchPivot/SpotLight3D")
+		if hsp: hsp.visible = false
+		hero_vis_root.add_child(hm)
+		hero_vis_models[cid] = hm
 
 	# Dedicated Cutscene Camera
 	cut_cam = Camera3D.new()
@@ -1834,6 +2078,41 @@ func _build_ui() -> void:
 	skip_intro_btn.add_theme_color_override("font_color", Color(1.0, 0.92, 0.82))
 	skip_intro_btn.pressed.connect(_skip_to_gameplay)
 	ui_layer.add_child(skip_intro_btn)
+
+	view_toggle_btn = Button.new()
+	view_toggle_btn.text = "👁️ [V] 3RD VIEW"
+	view_toggle_btn.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	view_toggle_btn.offset_left = 14; view_toggle_btn.offset_top = 92
+	view_toggle_btn.offset_right = 154; view_toggle_btn.offset_bottom = 124
+	view_toggle_btn.visible = false
+	view_toggle_btn.focus_mode = Control.FOCUS_NONE
+	view_toggle_btn.add_theme_font_size_override("font_size", 11)
+	view_toggle_btn.add_theme_stylebox_override("normal", _h_style("gold_plaque", 7, 2))
+	view_toggle_btn.add_theme_color_override("font_color", Color(1.0, 0.90, 0.62))
+	view_toggle_btn.pressed.connect(_toggle_camera_view)
+	ui_layer.add_child(view_toggle_btn)
+	hud_gameplay_nodes.append(view_toggle_btn)
+
+	# Centered Cinematic "BHANGARH" Establishing Overlay (shown during overhead swoop)
+	intro_title_overlay = CenterContainer.new()
+	intro_title_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	intro_title_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	intro_title_overlay.visible = false
+	ui_layer.add_child(intro_title_overlay)
+	var it_vb = VBoxContainer.new(); it_vb.alignment = BoxContainer.ALIGNMENT_CENTER; it_vb.add_theme_constant_override("separation", 6)
+	intro_title_overlay.add_child(it_vb)
+	var it_h1 = Label.new(); it_h1.text = "B H A N G A R H"
+	it_h1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	it_h1.add_theme_font_size_override("font_size", 54)
+	it_h1.add_theme_color_override("font_color", Color(0.98, 0.96, 0.92))
+	it_h1.add_theme_color_override("font_shadow_color", Color(0.02, 0.04, 0.14, 0.92))
+	it_h1.add_theme_constant_override("shadow_offset_y", 4)
+	it_vb.add_child(it_h1)
+	var it_sub = Label.new(); it_sub.text = "राजस्थान  •  सूरज ढल चुका है — यहाँ रात में कोई नहीं रुकता"
+	it_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	it_sub.add_theme_font_size_override("font_size", 16)
+	it_sub.add_theme_color_override("font_color", Color(0.84, 0.88, 0.98))
+	it_vb.add_child(it_sub)
 
 	var tl_hb = HBoxContainer.new()
 	tl_hb.add_theme_constant_override("separation", 10)
@@ -2227,7 +2506,29 @@ func _start_arrival_cutscene() -> void:
 		if f.get("spot"): f["spot"].visible = false
 
 	if cut_cam:
-		cut_cam.position = Vector3(-4.2, 2.25, 24.5)
+		bhangarh_overhead_active = true
+		cut_cam.position = Vector3(0.0, 12.8, 22.0)
+		cut_cam.look_at(Vector3(0.0, 4.2, -165.0), Vector3.UP)
+	if intro_title_overlay:
+		intro_title_overlay.visible = true
+		intro_title_overlay.modulate.a = 0.0
+		var tw_t = create_tween()
+		tw_t.tween_property(intro_title_overlay, "modulate:a", 1.0, 0.8)
+
+	await get_tree().create_timer(2.4).timeout
+	if current_phase != FortPhase.CUTSCENE_ARRIVE: return
+
+	if intro_title_overlay:
+		var tw_out = create_tween()
+		tw_out.tween_property(intro_title_overlay, "modulate:a", 0.0, 0.65)
+	if cut_cam:
+		var tw_swoop = create_tween()
+		tw_swoop.tween_property(cut_cam, "position", Vector3(-4.2, 2.25, 24.5), 1.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	await get_tree().create_timer(1.35).timeout
+	if current_phase != FortPhase.CUTSCENE_ARRIVE: return
+	if intro_title_overlay: intro_title_overlay.visible = false
+	bhangarh_overhead_active = false
+
 	suv_rolling = true
 	if audio_engine and audio_engine.stream: audio_engine.play()
 
@@ -2428,6 +2729,8 @@ func _enter_walk_to_gate() -> void:
 
 	if subtitle_panel: subtitle_panel.visible = false
 	if skip_intro_btn: skip_intro_btn.visible = false
+	if intro_title_overlay: intro_title_overlay.visible = false
+	bhangarh_overhead_active = false
 	if cut_player: cut_player.visible = false
 	if cut_cam: cut_cam.current = false
 	if cam: cam.current = true
@@ -2437,8 +2740,8 @@ func _enter_walk_to_gate() -> void:
 	player_yaw = 0.0
 	cam_pitch = 0.04
 	flashlight_on = true
-	if p_torch_mesh: p_torch_mesh.visible = true
 	if flashlight: flashlight.visible = true
+	_apply_camera_view_mode()
 
 	# Position all 4 companions alongside player with torches ON
 	for f in friends_data:
@@ -2464,6 +2767,35 @@ func _toggle_seal_modal() -> void:
 	if gate_pattern_modal:
 		gate_pattern_modal.visible = not gate_pattern_modal.visible
 
+func _toggle_camera_view() -> void:
+	if current_phase in [FortPhase.CUTSCENE_ARRIVE, FortPhase.GROUP_DISCUSS, FortPhase.DRAW_FLASHLIGHTS, FortPhase.GATE_INSPECT]:
+		return
+	third_person_view = not third_person_view
+	_apply_camera_view_mode()
+	if audio_click and audio_click.stream: audio_click.play()
+
+func _apply_camera_view_mode() -> void:
+	if not cam or not cam_pivot: return
+	var force_fp = (current_phase == FortPhase.GATE_INSPECT)
+	var use_3rd = third_person_view and not force_fp
+	if use_3rd:
+		cam.position = Vector3(0.55, 0.72, 3.65)
+		if hero_vis_root:
+			hero_vis_root.visible = true
+			var show_id = active_char_id if (current_phase == FortPhase.TEAM_HUNT and hero_vis_models.has(active_char_id)) else "player"
+			for cid in hero_vis_models.keys():
+				var hm: Node3D = hero_vis_models[cid]
+				hm.visible = (cid == show_id)
+				var htp: Node3D = hm.get_node_or_null("TorchPivot")
+				if htp: htp.visible = flashlight_on
+		if p_torch_mesh: p_torch_mesh.visible = false
+	else:
+		cam.position = Vector3.ZERO
+		if hero_vis_root: hero_vis_root.visible = false
+		if p_torch_mesh: p_torch_mesh.visible = flashlight_on
+	if view_toggle_btn:
+		view_toggle_btn.text = "👁️ [V] 3RD VIEW" if third_person_view else "👁️ [V] 1ST VIEW"
+
 func _start_gate_seal_scene() -> void:
 	if current_phase in [FortPhase.GATE_INSPECT, FortPhase.TEAM_HUNT, FortPhase.GATE_ARRIVED]:
 		return
@@ -2471,10 +2803,10 @@ func _start_gate_seal_scene() -> void:
 	if interact_prompt: interact_prompt.visible = false
 	if CheckpointManager: CheckpointManager.set_controls_suppressed(true)
 
-	# Force Protagonist flashlight ON & point squarely up at the Main Gate Seal!
+	# Force Protagonist flashlight ON in crisp 1st-person close-up on the Gate Seal!
 	flashlight_on = true
 	if flashlight: flashlight.visible = true
-	if p_torch_mesh: p_torch_mesh.visible = true
+	_apply_camera_view_mode()
 	if cut_player: cut_player.visible = false
 
 	var tw_focus = create_tween()
@@ -2656,7 +2988,7 @@ func _switch_character(new_id: String) -> void:
 	stamina = st["stamina"]
 	flashlight_on = true
 	if flashlight: flashlight.visible = true
-	if p_torch_mesh: p_torch_mesh.visible = true
+	_apply_camera_view_mode()
 
 	current_objective = st["task_desc"]
 	objective_target = st["target"]
@@ -2713,7 +3045,7 @@ func _select_hotbar_slot(slot_num: int) -> void:
 	if slot_num == 1:
 		flashlight_on = not flashlight_on
 		if flashlight: flashlight.visible = flashlight_on
-		if p_torch_mesh: p_torch_mesh.visible = flashlight_on
+		_apply_camera_view_mode()
 		if audio_click and audio_click.stream: audio_click.play()
 		_show_toast("🔦 टॉर्च " + ("चालू" if flashlight_on else "बंद"), 1.6)
 	elif slot_num == 2 and has_medkit:
@@ -2800,6 +3132,7 @@ func _input(event: InputEvent) -> void:
 			return
 		if current_phase in [FortPhase.WALK_TO_GATE, FortPhase.TEAM_HUNT, FortPhase.FREE_ROAM]:
 			if event.keycode == KEY_F: _select_hotbar_slot(1)
+			elif event.keycode == KEY_V: _toggle_camera_view()
 			elif event.keycode == KEY_1: _select_hotbar_slot(1)
 			elif event.keycode == KEY_2: _select_hotbar_slot(2)
 			elif event.keycode == KEY_3: _select_hotbar_slot(3)
@@ -2842,12 +3175,27 @@ func _physics_process(delta: float) -> void:
 	if stage_complete: return
 	anim_time += delta
 
+	# Flicker path torcheres + drift glowing fireflies & ground mist!
+	for fl in flickering_lights:
+		var l_node: OmniLight3D = fl["light"]
+		var base_e: float = fl["base"]
+		var ph_l: float = fl["phase"]
+		l_node.light_energy = base_e + sin(anim_time * 9.5 + ph_l) * 0.22 + cos(anim_time * 15.2 + ph_l) * 0.12
+	for ff in fireflies:
+		var fn_m: Node3D = ff["node"]
+		var b_p: Vector3 = ff["base"]
+		var ph_f: float = ff["ph"]
+		var sp_f: float = ff["spd"]
+		fn_m.position = b_p + Vector3(sin(anim_time * sp_f + ph_f) * 1.1, sin(anim_time * sp_f * 1.4 + ph_f) * 0.45, cos(anim_time * sp_f * 0.8 + ph_f) * 1.1)
+
 	if toast_timer > 0.0:
 		toast_timer -= delta
 		if toast_timer <= 0.0 and toast_panel: toast_panel.visible = false
 
-	# Cutscene Phase 1: SUV rolling in / friends exiting & walking to courtyard
+	# Cutscene Phase 1: Overhead establishing sweep + SUV rolling in / friends exiting
 	if current_phase == FortPhase.CUTSCENE_ARRIVE:
+		if bhangarh_overhead_active and cut_cam:
+			cut_cam.look_at(Vector3(0.0, 4.2, -165.0), Vector3.UP)
 		if suv_rolling:
 			for w in suv_wheels:
 				w.rotate_object_local(Vector3.UP, -delta * 9.5)
@@ -2961,8 +3309,21 @@ func _physics_process(delta: float) -> void:
 
 	cam_pivot.rotation.y = player_yaw
 	cam_pivot.rotation.x = cam_pitch
+	if hero_vis_root and hero_vis_root.visible:
+		hero_vis_root.rotation.y = player_yaw
+		var cur_h_id = active_char_id if (current_phase == FortPhase.TEAM_HUNT and hero_vis_models.has(active_char_id)) else "player"
+		var cur_hm: Node3D = hero_vis_models.get(cur_h_id, null)
+		if cur_hm:
+			if wish.length() > 0.1:
+				_animate_limbs(cur_hm, anim_time, false)
+			else:
+				for nm in ["LegL_Pivot", "LegR_Pivot", "ArmL_Pivot"]:
+					var pv: Node3D = cur_hm.get_node_or_null(nm)
+					if pv: pv.rotation.x = lerpf(pv.rotation.x, 0.0, delta * 8.0)
+
 	if wish.length() > 0.1:
-		cam_pivot.position.y = 1.66 + sin(anim_time * (12.0 if is_sprinting else 8.0)) * 0.045
+		var bob_amp = 0.025 if third_person_view else 0.045
+		cam_pivot.position.y = 1.66 + sin(anim_time * (12.0 if is_sprinting else 8.0)) * bob_amp
 		footstep_timer -= delta
 		if footstep_timer <= 0.0:
 			footstep_timer = 0.36 if is_sprinting else 0.52
